@@ -369,3 +369,7 @@ requires touching the package's `mix.exs`/`CHANGELOG.md` too.
   larger in-flight work; check before starting a big feature.
 - `priv/pincer/templates/`, `workspaces/.template/.pincer/` - scaffolding for new agent
   workspaces; `fixtures/skills/` - skill fixture data.
+
+## "shipa"
+
+- **"shipa"** is the maintainer's one-word go for the whole delivery: branch from the up-to-date default branch, one atomic commit per story (with the failing test run in the message where TDD applies), run the full gates, push, and open a PR (with `Closes #<n>` when there is an issue). Never merge: the maintainer merges after review.
