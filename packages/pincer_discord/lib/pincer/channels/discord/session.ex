@@ -1,7 +1,7 @@
 defmodule Pincer.Channels.Discord.Session do
   @moduledoc """
   Driven Adapter for Discord.
-  One process per active Discord channel that listens to PubSub and sends messages via Nostrum.
+  One process per active Discord channel that listens to PubSub and sends messages through the Discord API adapter.
   """
   use PincerPorts.Channel
   alias Pincer.Channels.Shared.SessionBridge

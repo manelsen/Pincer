@@ -128,9 +128,8 @@ defmodule Pincer.MixProject do
       {:pincer_slack, path: "packages/pincer_slack"},
       {:pincer_discord, path: "packages/pincer_discord"},
 
-      # Messaging
-      {:nostrum, "~> 0.10", runtime: false},
-      {:slack_elixir, "~> 1.2"},
+      # Messaging. Channel vendor libraries (Nostrum, slack_elixir, Telegex) are
+      # dependencies of their channel packages, never of the root (PRD-exgram, D7).
       {:earmark_parser, "~> 1.4"},
 
       # Config

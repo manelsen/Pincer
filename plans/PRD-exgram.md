@@ -78,7 +78,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
 | `packages/pincer_telegram/mix.exs` | `{:telegex, "~> 1.8"}` |
 | `lib/pincer/core/ux/channel_interaction_policy.ex` | Doc mentions `Telegex.Type.InlineKeyboardButton` |
 | `scripts/check_packages.exs` | Telegex's Plug dependency |
-| Root `mix.exs`, `lib/pincer/infra.ex`, `lib/pincer/utils.ex` | Not Telegex: `nostrum` and `slack_elixir` declared or listed in the root (E0-02) |
+| Root `mix.exs`, `config/config.exs`, `config/test.exs`, `lib/pincer/infra.ex`, `lib/pincer/utils.ex` | Not Telegex: `nostrum` and `slack_elixir` declared, configured or listed in the root (E0-02) |
 | Tests | `telegex_caller_test.exs`, `package_isolation_test.exs`, `core_attachment_transport_test.exs`, `telegram_session_test.exs`, `telegram_submodules_test.exs`, `attachment_fetcher_test.exs` |
 
 ## Epics
@@ -96,7 +96,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
     - the test passes on master with the exception list;
     - adding a `Telegex.` call to any non-edge module makes it fail;
     - deleting a listed offender without removing its exception also makes it fail.
-- **E0-02.** The root leaks of the other channels leave. Nostrum and slack_elixir are declared in the root `mix.exs`, and `lib/pincer/infra.ex` and `lib/pincer/utils.ex` list `:nostrum` and `:slack_elixir`. Each moves to its channel package, or to a list the channel package provides. A root entry that has to stay, such as one that controls when Nostrum starts, gets a comment saying why, and its exception in the fence names that reason instead of an epic.
+- **E0-02.** The root leaks of the other channels leave. Nostrum and slack_elixir are declared in the root `mix.exs`, `lib/pincer/infra.ex` and `lib/pincer/utils.ex` list `:nostrum` and `:slack_elixir`, and `config/config.exs` and `config/test.exs` configure `:nostrum` (token and gateway intents). Each moves to its channel package, or to a list the channel package provides. A root entry that has to stay, such as one that controls when Nostrum starts, gets a comment saying why, and its exception in the fence names that reason instead of an epic.
   - *Accepted when:*
     - the root application names no channel library, except for a justified, commented exception;
     - Discord and Slack keep starting and stopping as before.

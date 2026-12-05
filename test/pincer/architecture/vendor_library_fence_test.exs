@@ -55,7 +55,7 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
 
   # {file, library, epic that removes it (or the reason it stays)}
   @known_exceptions [
-    # Telegram (Telegex). Removed by the PRD-exgram epics named on each entry.
+    # Telegram (Telegex): removed by the PRD-exgram epics named on each entry.
     {"config/config.exs", :telegex, "E4-01: config :telegex leaves with the dependency"},
     {"lib/pincer/adapters/attachment_fetcher.ex", :telegex,
      "E2-03: download token from Pincer config"},
@@ -74,19 +74,7 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
     {"packages/pincer_telegram/lib/pincer/channels/telegram/session.ex", :telegex,
      "E1-03: send_chat_action joins the behaviour; E2-01: Pincer-owned inline keyboards"},
     {"packages/pincer_telegram/lib/pincer/channels/telegram/transport.ex", :telegex,
-     "E1-02: Pincer-owned Telegram.Error"},
-
-    # Discord (Nostrum) and Slack (slack_elixir): root leaks, removed by E0-02.
-    {"config/config.exs", :nostrum, "E0-02"},
-    {"config/test.exs", :nostrum, "E0-02"},
-    {"lib/pincer/infra.ex", :nostrum, "E0-02"},
-    {"lib/pincer/infra.ex", :slack_elixir, "E0-02"},
-    {"lib/pincer/utils.ex", :nostrum, "E0-02"},
-    {"lib/pincer/utils.ex", :slack_elixir, "E0-02"},
-    {"mix.exs", :nostrum, "E0-02"},
-    {"mix.exs", :slack_elixir, "E0-02"},
-    {"packages/pincer_discord/lib/pincer/channels/discord/session.ex", :nostrum,
-     "E0-02: moduledoc only"}
+     "E1-02: Pincer-owned Telegram.Error"}
   ]
 
   @scanned_globs [

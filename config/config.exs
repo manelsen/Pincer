@@ -148,10 +148,6 @@ config :logger, :default_formatter,
 
 config :pincer, :log_mcp, false
 
-config :nostrum,
-  token: System.get_env("DISCORD_BOT_TOKEN") || "DISCORD_TOKEN_REQUIRED_FOR_CHANNEL",
-  gateway_intents: [:guild_messages, :message_content, :direct_messages]
-
 # ---------------------------------------------------------------------------
 # Runtime tunables — override in config/runtime.exs or env-specific files
 # ---------------------------------------------------------------------------
