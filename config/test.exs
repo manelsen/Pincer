@@ -9,8 +9,6 @@ config :pincer,
   sqlite_vec: :auto,
   sqlite_vec_dimensions: 1024
 
-config :nostrum, token: "DUMMY_TOKEN"
-
 config :pincer,
   discord_api: Pincer.Channels.TestAdapter,
   telegram_api: Pincer.Channels.TestAdapter,

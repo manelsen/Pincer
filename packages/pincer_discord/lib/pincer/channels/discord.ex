@@ -24,8 +24,8 @@ defmodule Pincer.Channels.Discord do
     if token && token != "" do
       Application.put_env(:pincer, :discord_channel_config, config)
 
-      # 2. Set token in Nostrum config before starting
-      Application.put_env(:nostrum, :token, token)
+      # 2. Set token and gateway intents in Nostrum config before starting
+      :ok = put_nostrum_env(token)
 
       # 3. Start Nostrum application
       case Application.ensure_all_started(:nostrum) do
@@ -42,6 +42,27 @@ defmodule Pincer.Channels.Discord do
       Logger.warning("[DISCORD] Skipping Discord channel: No token found in environment.")
       :ignore
     end
+  end
+
+  @default_gateway_intents [:guild_messages, :message_content, :direct_messages]
+
+  @doc """
+  Puts the bot token and the gateway intents in the `:nostrum` application env.
+
+  Nostrum reads both when its application starts, so this runs before
+  `Application.ensure_all_started(:nostrum)`. The intents default to guild messages,
+  message content and direct messages; intents an operator already configured are kept.
+  The channel owns this config so the root app does not name Nostrum (PRD-exgram, D7).
+  """
+  @spec put_nostrum_env(String.t()) :: :ok
+  def put_nostrum_env(token) when is_binary(token) do
+    Application.put_env(:nostrum, :token, token)
+
+    if Application.get_env(:nostrum, :gateway_intents) == nil do
+      Application.put_env(:nostrum, :gateway_intents, @default_gateway_intents)
+    end
+
+    :ok
   end
 
   @doc """

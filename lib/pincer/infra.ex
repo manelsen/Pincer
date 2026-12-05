@@ -16,8 +16,6 @@ defmodule Pincer.Infra do
         :prom_ex,
         :opentelemetry,
         :opentelemetry_api,
-        :nostrum,
-        :slack_elixir,
         :earmark_parser,
         :file_system,
         :pincer_ports,
