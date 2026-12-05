@@ -17,7 +17,10 @@ The Bot API is at 10.5 today. Everything after 7.11 is missing from Telegex, inc
 
 ## Goal
 
-The Telegram channel uses ExGram as its Bot API client. Telegex leaves the dependency tree. Behaviour seen by a person on Telegram does not change, except where an epic says so.
+1. The Telegram channel uses ExGram as its Bot API client, and Telegex leaves the dependency tree. Behaviour seen by a person on Telegram does not change, except where an epic says so.
+2. No channel leaks its vendor library again. Every channel package names its vendor library in a declared, short list of edge modules, and nowhere else. The root application (`lib/`, `config/`, root `mix.exs`) names none. An architecture test enforces this (E0), so swapping a channel's library is a change to its edge modules only.
+
+Today the port between core and channels works: swapping Telegram for Discord is clean. What leaked is inside the channel packages, and from them into the root. The `Telegram.API` behaviour exists, but it returns Telegex structs untranslated, and `session.ex` calls the library around it. It became a mock seam, not a boundary.
 
 ## Non-goals
 
@@ -44,6 +47,13 @@ The Telegram channel uses ExGram as its Bot API client. Telegex leaves the depen
 - **D5. Tests mock Pincer's behaviour.**
   - Mox on `Telegram.API` stays the main test double.
   - `ExGram.Adapter.Test` is used only for the adapter's own tests: method name, parameters and error mapping.
+- **D7. One fence for all channels.**
+  - Each channel package declares its vendor libraries and the edge modules allowed to name them:
+    - its API adapter;
+    - the module that must `use` a library behaviour, such as `use Nostrum.Consumer` or `use Slack.Bot`.
+  - Only those edge modules may mention the library's module names or its OTP app atom.
+  - The root application never does.
+  - The fence test reads the declared lists and fails on any other mention, in `lib/`, `config/`, the root `mix.exs` and the packages.
 - **D6. Explicit timeouts on the long poll.**
   - The HTTP receive timeout of `getUpdates` is `timeout` (seconds) plus a margin. Other calls have their own bounded timeout.
   - No call may wait forever.
@@ -63,9 +73,28 @@ The Telegram channel uses ExGram as its Bot API client. Telegex leaves the depen
 | `packages/pincer_telegram/mix.exs` | `{:telegex, "~> 1.8"}` |
 | `lib/pincer/core/ux/channel_interaction_policy.ex` | Doc mentions `Telegex.Type.InlineKeyboardButton` |
 | `scripts/check_packages.exs` | Telegex's Plug dependency |
+| Root `mix.exs`, `lib/pincer/infra.ex`, `lib/pincer/utils.ex` | Not Telegex: `nostrum` and `slack_elixir` declared or listed in the root (E0-02) |
 | Tests | `telegex_caller_test.exs`, `package_isolation_test.exs`, `core_attachment_transport_test.exs`, `telegram_session_test.exs`, `telegram_submodules_test.exs`, `attachment_fetcher_test.exs` |
 
 ## Epics
+
+### E0: The fence (first, so it guards the rest)
+
+- **E0-01.** An architecture test applies D7 to every channel package with a vendor library:
+  - `pincer_telegram` (Telegex, later ExGram);
+  - `pincer_discord` (Nostrum);
+  - `pincer_slack` (slack_elixir).
+  - It reads each package's declared edge modules and fails on any other mention of the library's module prefix or app atom.
+  - Today's offenders are listed in the test as **known exceptions**. Each one names the epic that removes it.
+  - The list may only shrink: the test also fails if an exception no longer occurs, so the list is kept honest.
+  - *Accepted when:*
+    - the test passes on master with the exception list;
+    - adding a `Telegex.` call to any non-edge module makes it fail;
+    - deleting a listed offender without removing its exception also makes it fail.
+- **E0-02.** The root leaks of the other channels leave. Nostrum and slack_elixir are declared in the root `mix.exs`, and `lib/pincer/infra.ex` and `lib/pincer/utils.ex` list `:nostrum` and `:slack_elixir`. Each moves to its channel package, or to a list the channel package provides. A root entry that has to stay, such as one that controls when Nostrum starts, gets a comment saying why, and its exception in the fence names that reason instead of an epic.
+  - *Accepted when:*
+    - the root application names no channel library, except for a justified, commented exception;
+    - Discord and Slack keep starting and stopping as before.
 
 ### E1: ExGram behind the API behaviour
 
@@ -96,15 +125,20 @@ The Telegram channel uses ExGram as its Bot API client. Telegex leaves the depen
 
 ### E4: Telegex leaves
 
-- **E4-01.** Remove the dependency, `config :telegex`, the Finch caller test and the Plug exception in `check_packages.exs`. Update the architecture tests and docs.
-  - *Accepted when:* `mix deps.tree` has no `telegex`; `mix sprint.check` and the isolated `pincer_telegram` package check pass; there is a CHANGELOG entry.
+- **E4-01.** Remove the dependency, `config :telegex`, the Finch caller test and the Plug exception in `check_packages.exs`. Update the architecture tests and docs. The fence's Telegram entry names ExGram, with `telegram/api.ex` as its only edge module.
+  - *Accepted when:*
+    - `mix deps.tree` has no `telegex`;
+    - the fence has no Telegram exceptions left;
+    - `mix sprint.check` and the isolated `pincer_telegram` package check pass;
+    - there is a CHANGELOG entry.
 
 ## Invariants
 
 1. No Bot API call waits without a bound (D6).
 2. Library structs do not cross the adapter boundary: errors and keyboards are Pincer's (D3, E2).
-3. A reply never gets lost to formatting: the rich, then HTML, then plain chain of #160 holds.
-4. Tests use no real network and no real token.
+3. A vendor library is named only by its channel's declared edge modules, never by the root application (D7, enforced by E0).
+4. A reply never gets lost to formatting: the rich, then HTML, then plain chain of #160 holds.
+5. Tests use no real network and no real token.
 
 ## Risks
 
