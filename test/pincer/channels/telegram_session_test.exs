@@ -26,8 +26,8 @@ defmodule Pincer.Channels.Telegram.SessionTest do
       send(test_pid, :preview_sent)
       {:ok, %{message_id: 321}}
     end)
-    |> expect(:edit_message_text, fn ^chat_id, 321, "Hello world!", opts ->
-      assert opts[:parse_mode] == "HTML"
+    |> expect(:edit_message_rich, fn ^chat_id, 321, "Hello world!", opts ->
+      refute Keyword.has_key?(opts, :parse_mode)
       send(test_pid, :final_edited)
       {:ok, %{}}
     end)
@@ -47,7 +47,7 @@ defmodule Pincer.Channels.Telegram.SessionTest do
     test_pid = self()
 
     APIMock
-    |> expect(:send_message, fn ^chat_id, "Only final", _opts ->
+    |> expect(:send_rich_message, fn ^chat_id, "Only final", _opts ->
       send(test_pid, :final_sent)
       {:ok, %{message_id: 500}}
     end)
@@ -106,7 +106,7 @@ defmodule Pincer.Channels.Telegram.SessionTest do
     test_pid = self()
 
     APIMock
-    |> expect(:send_message, fn ^chat_id, "Main scope reply", _opts ->
+    |> expect(:send_rich_message, fn ^chat_id, "Main scope reply", _opts ->
       send(test_pid, :rebound_response_sent)
       {:ok, %{message_id: 700}}
     end)

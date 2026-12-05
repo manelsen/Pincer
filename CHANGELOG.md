@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Telegram sends and edits the agent's final reply as a Rich Message (`sendRichMessage` / `editMessageText` with `rich_message`, Bot API 10.1), carrying the agent's Markdown so Telegram renders tables, headings, lists and code. When Telegram refuses the request itself (a 400, or a 404 from a Bot API server without rich messages), the reply goes through the previous HTML path, which keeps its plain-text fallback. A 400 "message is not modified", timeouts, network errors, 401, 403 and 429 are never retried. Replies over 4096 characters keep the HTML chunking and truncation path. The `Pincer.Channels.Telegram.API` behaviour gains `send_rich_message/3` and `edit_message_rich/4`.
+
 ## [0.2.0] - 2026-11-27
 
 ### Changed

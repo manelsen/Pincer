@@ -110,8 +110,10 @@ defmodule Pincer.Channels.SmokeTest do
       {:ok, %{message_id: mid}}
     end)
     # 2. Subsequent tokens might be debounced or final — signal when the final text lands
-    |> stub(:edit_message_text, fn ^chat_id, ^mid, text, _opts ->
-      if text == "Hello world!", do: send(test_pid, :smoke_finalized)
+    |> stub(:edit_message_text, fn ^chat_id, ^mid, _text, _opts -> {:ok, %{}} end)
+    # 3. The final reply lands as a rich message edit carrying the Markdown
+    |> stub(:edit_message_rich, fn ^chat_id, ^mid, markdown, _opts ->
+      if markdown == "Hello world!", do: send(test_pid, :smoke_finalized)
       {:ok, %{}}
     end)
 

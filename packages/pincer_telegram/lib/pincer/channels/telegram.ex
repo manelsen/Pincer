@@ -13,6 +13,7 @@ defmodule Pincer.Channels.Telegram do
   - `Pincer.Channels.Telegram.Media` - Attachment extraction & Whisper audio transcription
   - `Pincer.Channels.Telegram.Formatter` - Markdown/HTML translation & truncation helpers
   - `Pincer.Channels.Telegram.Transport` - Outbound Bot API sending, editing & chunking
+  - `Pincer.Channels.Telegram.RichMessage` - Rich Message (Bot API 10.1) params & HTML fallback policy
   - `Pincer.Channels.Telegram.Session` - Per-chat streaming session GenServer
 
   ## Architecture
