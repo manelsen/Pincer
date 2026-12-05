@@ -218,6 +218,15 @@ defmodule Pincer.Channels.Telegram.APIAdapterTest do
       "editMessageText" |> assert_http() |> assert_bounded()
     end
 
+    test "send_chat_action calls sendChatAction" do
+      expect_call(:send_chat_action, true)
+
+      assert {:ok, true} = Adapter.send_chat_action(42, "typing")
+      assert_received {:body, :send_chat_action, body}
+      assert body == %{chat_id: 42, action: "typing"}
+      "sendChatAction" |> assert_http() |> assert_bounded()
+    end
+
     test "set_my_commands calls setMyCommands" do
       expect_call(:set_my_commands, true)
       commands = [%{command: "menu", description: "Abre o menu"}]

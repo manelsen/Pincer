@@ -56,6 +56,10 @@ defmodule Pincer.Channels.Telegram.API.TelegexAdapter do
   def set_my_commands(commands, opts \\ []),
     do: pincer(Telegex.set_my_commands(commands, opts))
 
+  @impl true
+  def send_chat_action(chat_id, action),
+    do: pincer(Telegex.send_chat_action(chat_id, action))
+
   # D3: no Telegex struct leaves the adapter. Telegex 1.8 does not parse the response
   # parameters, so a 429's retry_after comes from its description.
   defp pincer({:error, %Telegex.Error{error_code: code, description: description}}),

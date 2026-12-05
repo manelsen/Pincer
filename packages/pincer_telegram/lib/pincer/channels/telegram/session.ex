@@ -6,6 +6,7 @@ defmodule Pincer.Channels.Telegram.Session do
   use PincerPorts.Channel
   alias Pincer.Channels.Shared.SessionBridge
   alias Pincer.Channels.Telegram.ResponseEnvelope
+  alias Pincer.Channels.Telegram.Transport
 
   @preview_suppress_threshold 500
 
@@ -158,7 +159,7 @@ defmodule Pincer.Channels.Telegram.Session do
 
   @impl true
   def on_agent_thinking(_text, state) do
-    Telegex.send_chat_action(state.chat_id, "typing")
+    Transport.api_client().send_chat_action(state.chat_id, "typing")
     state
   end
 

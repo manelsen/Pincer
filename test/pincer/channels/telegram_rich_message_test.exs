@@ -399,6 +399,10 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
       refute Keyword.has_key?(params, :text)
     end
 
+    test "send_chat_action is part of the rollback adapter too" do
+      assert function_exported?(Pincer.Channels.Telegram.API.TelegexAdapter, :send_chat_action, 2)
+    end
+
     test "Telegex errors become Pincer's Telegram.Error (D3)" do
       Application.put_env(
         :pincer,

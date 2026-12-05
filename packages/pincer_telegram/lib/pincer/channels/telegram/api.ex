@@ -41,6 +41,8 @@ defmodule Pincer.Channels.Telegram.API do
             ) :: {:ok, any()} | {:error, any()}
   @callback set_my_commands(commands :: [map()], opts :: keyword()) ::
               {:ok, boolean()} | {:error, any()}
+  @callback send_chat_action(chat_id :: integer() | String.t(), action :: String.t()) ::
+              {:ok, boolean()} | {:error, any()}
 
   @doc """
   Stores the bot token in Pincer config, where the adapters read it.
@@ -154,6 +156,11 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
   @impl true
   def set_my_commands(commands, opts \\ []) do
     request(@receive_timeout, &ExGram.set_my_commands(commands, opts ++ &1))
+  end
+
+  @impl true
+  def send_chat_action(chat_id, action) do
+    request(@receive_timeout, &ExGram.send_chat_action(chat_id, action, &1))
   end
 
   # Runs `call` with the options every ExGram call carries, or sends nothing when the
