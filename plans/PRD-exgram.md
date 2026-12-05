@@ -102,7 +102,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
 
 ### E1: ExGram behind the API behaviour
 
-- **E1-01.** Add `ex_gram` with `ExGram.Adapter.Req`. Rewrite `Telegram.API.Adapter` on ExGram with the token per call (D4) and explicit timeouts (D6).
+- **E1-01.** Add `ex_gram` with `ExGram.Adapter.Req`. Rewrite `Telegram.API.Adapter` on ExGram with the token per call (D4) and explicit timeouts (D6). The Telegex adapter stays as `Telegram.API.TelegexAdapter` until E4, so rollback is a config change (see Rollout).
   - *Accepted when:* adapter tests on `ExGram.Adapter.Test` show the method name and parameters for each behaviour callback. `getUpdates` carries a receive timeout greater than its long-poll timeout.
 - **E1-02.** `%Pincer.Channels.Telegram.Error{}` and the mapping from `%ExGram.Error{}` (D3). Transport and session match on it.
   - *Accepted when:* the "message is not modified", "message is too long" and "can't parse entities" paths keep their behaviour with the new struct. A 429 carries `retry_after`.
