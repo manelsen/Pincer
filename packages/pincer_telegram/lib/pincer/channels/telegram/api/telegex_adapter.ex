@@ -10,6 +10,7 @@ defmodule Pincer.Channels.Telegram.API.TelegexAdapter do
   """
   @behaviour Pincer.Channels.Telegram.API
 
+  alias Pincer.Channels.Telegram.API
   alias Pincer.Channels.Telegram.Error
   alias Pincer.Channels.Telegram.RichMessage
 
@@ -60,14 +61,16 @@ defmodule Pincer.Channels.Telegram.API.TelegexAdapter do
   def send_chat_action(chat_id, action),
     do: pincer(Telegex.send_chat_action(chat_id, action))
 
-  # D3: no Telegex struct leaves the adapter. Telegex 1.8 does not parse the response
-  # parameters, so a 429's retry_after comes from its description.
+  # D3: no Telegex struct leaves the adapter, neither an error nor a model. Telegex 1.8
+  # does not parse the response parameters, so a 429's retry_after comes from its
+  # description.
   defp pincer({:error, %Telegex.Error{error_code: code, description: description}}),
     do: {:error, Error.api(code, description)}
 
   defp pincer({:error, %Telegex.RequestError{reason: reason}}),
     do: {:error, Error.network(reason_text(reason))}
 
+  defp pincer({:ok, result}), do: {:ok, API.plain(result)}
   defp pincer(result), do: result
 
   defp reason_text(reason) when is_atom(reason), do: Atom.to_string(reason)

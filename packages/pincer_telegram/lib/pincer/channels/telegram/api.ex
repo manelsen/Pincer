@@ -11,6 +11,10 @@ defmodule Pincer.Channels.Telegram.API do
   The bot token is Pincer config (`put_token/1`), and the ExGram adapter passes it on
   each call (D4). A failed call returns `{:error, %Pincer.Channels.Telegram.Error{}}`,
   never a library struct (D3).
+
+  A successful call returns what Telegram sent as plain maps with atom keys, in Bot
+  API shape, without the fields Telegram left out (`plain/1`): updates, messages and
+  files reach the channel as maps, never as a library's model structs (D3, E2-02).
   """
   @callback delete_webhook() :: {:ok, boolean()} | {:error, any()}
   @callback get_updates(opts :: keyword()) :: {:ok, [map()]} | {:error, any()}
@@ -43,6 +47,21 @@ defmodule Pincer.Channels.Telegram.API do
               {:ok, boolean()} | {:error, any()}
   @callback send_chat_action(chat_id :: integer() | String.t(), action :: String.t()) ::
               {:ok, boolean()} | {:error, any()}
+
+  @doc """
+  Turns a client library's result into plain Bot API maps: every struct becomes a
+  map without its `nil` fields (the fields Telegram did not send), at any depth.
+  Anything else is returned as is.
+  """
+  @spec plain(term()) :: term()
+  def plain(%_{} = struct), do: struct |> Map.from_struct() |> plain()
+
+  def plain(%{} = map) do
+    for {key, value} <- map, not is_nil(value), into: %{}, do: {key, plain(value)}
+  end
+
+  def plain(list) when is_list(list), do: Enum.map(list, &plain/1)
+  def plain(value), do: value
 
   @doc """
   Stores the bot token in Pincer config, where the adapters read it.
@@ -186,8 +205,9 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
     end
   end
 
-  # D3: no ExGram struct leaves the adapter.
+  # D3: no ExGram struct leaves the adapter, neither an error nor a model.
   defp to_pincer_error({:error, %ExGram.Error{} = error}), do: {:error, pincer_error(error)}
+  defp to_pincer_error({:ok, result}), do: {:ok, API.plain(result)}
   defp to_pincer_error(result), do: result
 
   # Telegram answered and refused the request.
