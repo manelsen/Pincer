@@ -18,6 +18,17 @@ defmodule Pincer.Channels.Telegram.API do
               text :: String.t(),
               opts :: keyword()
             ) :: {:ok, any()} | {:error, any()}
+  @callback send_rich_message(
+              chat_id :: integer() | String.t(),
+              markdown :: String.t(),
+              opts :: keyword()
+            ) :: {:ok, any()} | {:error, any()}
+  @callback edit_message_rich(
+              chat_id :: integer() | String.t(),
+              message_id :: integer(),
+              markdown :: String.t(),
+              opts :: keyword()
+            ) :: {:ok, any()} | {:error, any()}
   @callback set_my_commands(commands :: [map()], opts :: keyword()) ::
               {:ok, boolean()} | {:error, any()}
 end
@@ -27,6 +38,8 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
   Real implementation of Telegram API using Telegex.
   """
   @behaviour Pincer.Channels.Telegram.API
+
+  alias Pincer.Channels.Telegram.RichMessage
 
   @impl true
   def delete_webhook(), do: Telegex.delete_webhook()
@@ -47,6 +60,21 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
   @impl true
   def edit_message_text(chat_id, message_id, text, opts) do
     Telegex.edit_message_text(text, Keyword.merge(opts, chat_id: chat_id, message_id: message_id))
+  end
+
+  # Telegex 1.8 predates Bot API 10.1, so rich messages go through its
+  # generic caller, which keeps its HTTP client and error structs.
+  @impl true
+  def send_rich_message(chat_id, markdown, opts) do
+    Telegex.Caller.call("sendRichMessage", RichMessage.send_params(chat_id, markdown, opts))
+  end
+
+  @impl true
+  def edit_message_rich(chat_id, message_id, markdown, opts) do
+    Telegex.Caller.call(
+      "editMessageText",
+      RichMessage.edit_params(chat_id, message_id, markdown, opts)
+    )
   end
 
   @impl true

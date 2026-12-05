@@ -128,7 +128,7 @@ defmodule Pincer.Channels.Telegram.Session do
         PincerPorts.Streaming.handle_final(
           state,
           text_with_usage,
-          stream_transport(state, session_status, skip_formatting: false)
+          stream_transport(state, session_status, skip_formatting: false, rich: true)
         )
 
       maybe_advance_project_flow(state)

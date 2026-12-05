@@ -5,12 +5,18 @@ defmodule Pincer.Channels.Telegram.Transport do
   Handles sending messages (with semantic chunking and HTML-to-plain fallback),
   editing messages (with length truncation and parse-error fallback), and
   sending local documents.
+
+  With `rich: true` the text goes first as a Telegram rich message
+  (`sendRichMessage`, Bot API 10.1) carrying the raw Markdown. When Telegram
+  refuses it (`Pincer.Channels.Telegram.RichMessage.fallback?/1`), the same
+  text goes through the HTML path, which keeps its own plain-text fallback.
   """
 
   require Logger
 
   alias Pincer.Channels.Shared.Chunking
   alias Pincer.Channels.Telegram.Formatter
+  alias Pincer.Channels.Telegram.RichMessage
 
   @max_message_chars 4000
   @chunk_delay_ms 100
@@ -30,29 +36,47 @@ defmodule Pincer.Channels.Telegram.Transport do
   Formats Markdown/HTML unless `skip_formatting: true` is passed in `opts`.
   Automatically splits oversized messages using `Pincer.Channels.Shared.Chunking`
   and falls back to plain text if Telegram rejects HTML entities.
+
+  With `rich: true` (and no `skip_formatting`), the text goes first as a rich
+  message; see the module documentation.
   """
   @spec send_message(String.t() | integer(), String.t(), keyword()) ::
           {:ok, integer() | any()} | {:error, any()}
   def send_message(chat_id, text, opts \\ []) do
-    if Keyword.get(opts, :skip_formatting, false) do
-      do_send_message(chat_id, text, Keyword.delete(opts, :parse_mode))
-    else
-      html_text = Formatter.prepare_html(text, opts)
-      do_send_message(chat_id, html_text, Keyword.put(opts, :parse_mode, "HTML"))
+    {rich?, opts} = Keyword.pop(opts, :rich, false)
+
+    cond do
+      Keyword.get(opts, :skip_formatting, false) ->
+        do_send_message(chat_id, text, Keyword.delete(opts, :parse_mode))
+
+      rich? ->
+        send_rich(chat_id, text, opts)
+
+      true ->
+        send_html(chat_id, text, opts)
     end
   end
 
   @doc """
   Updates an existing Telegram message.
+
+  With `rich: true` (and no `skip_formatting`), the edit goes first as a rich
+  message; see the module documentation.
   """
   @spec update_message(String.t() | integer(), integer(), String.t(), keyword()) ::
           :ok | {:error, any()}
   def update_message(chat_id, message_id, text, opts \\ []) do
-    if Keyword.get(opts, :skip_formatting, false) do
-      edit_plain(chat_id, message_id, text, Keyword.delete(opts, :parse_mode))
-    else
-      html_text = Formatter.prepare_html(text, opts)
-      edit_html(chat_id, message_id, html_text)
+    {rich?, opts} = Keyword.pop(opts, :rich, false)
+
+    cond do
+      Keyword.get(opts, :skip_formatting, false) ->
+        edit_plain(chat_id, message_id, text, Keyword.delete(opts, :parse_mode))
+
+      rich? ->
+        edit_rich(chat_id, message_id, text, opts)
+
+      true ->
+        edit_html(chat_id, message_id, Formatter.prepare_html(text, opts))
     end
   end
 
@@ -72,6 +96,81 @@ defmodule Pincer.Channels.Telegram.Transport do
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp send_html(chat_id, text, opts) do
+    html_text = Formatter.prepare_html(text, opts)
+    do_send_message(chat_id, html_text, Keyword.put(opts, :parse_mode, "HTML"))
+  end
+
+  defp send_rich(chat_id, text, opts) do
+    markdown = Formatter.prepare_markdown(text, opts)
+
+    if String.length(markdown) > RichMessage.max_chars() do
+      send_html(chat_id, text, opts)
+    else
+      case api_client().send_rich_message(chat_id, markdown, rich_opts(opts)) do
+        {:ok, %{message_id: mid}} ->
+          {:ok, mid}
+
+        {:ok, result} ->
+          {:ok, result}
+
+        {:error, reason} ->
+          if RichMessage.fallback?(reason) do
+            Logger.warning(
+              "Telegram refused the rich message. Falling back to HTML. Error: #{describe(reason)}"
+            )
+
+            send_html(chat_id, text, opts)
+          else
+            Logger.error("Telegram terminal failure sending rich message: #{describe(reason)}")
+            {:error, error_reason(reason)}
+          end
+      end
+    end
+  end
+
+  defp edit_rich(chat_id, message_id, text, opts) do
+    markdown = Formatter.prepare_markdown(text, opts)
+
+    if String.length(markdown) > RichMessage.max_chars() do
+      edit_html(chat_id, message_id, Formatter.prepare_html(text, opts))
+    else
+      case api_client().edit_message_rich(chat_id, message_id, markdown, rich_opts(opts)) do
+        {:ok, _} ->
+          :ok
+
+        {:error, reason} ->
+          cond do
+            not_modified?(reason) -> :ok
+            RichMessage.fallback?(reason) -> edit_rich_fallback(chat_id, message_id, text, opts, reason)
+            true -> {:error, error_reason(reason)}
+          end
+      end
+    end
+  end
+
+  defp edit_rich_fallback(chat_id, message_id, text, opts, reason) do
+    Logger.warning(
+      "Telegram refused the rich edit. Falling back to HTML. Error: #{describe(reason)}"
+    )
+
+    edit_html(chat_id, message_id, Formatter.prepare_html(text, opts))
+  end
+
+  defp rich_opts(opts),
+    do: Keyword.drop(opts, [:parse_mode, :skip_formatting, :skip_reasoning_strip])
+
+  defp not_modified?(%Telegex.Error{error_code: 400, description: desc}) when is_binary(desc),
+    do: String.contains?(desc, "message is not modified")
+
+  defp not_modified?(_desc), do: false
+
+  defp error_reason(%Telegex.Error{description: desc}), do: desc
+  defp error_reason(reason), do: reason
+
+  defp describe(%Telegex.Error{description: desc}), do: desc
+  defp describe(reason), do: inspect(reason)
 
   defp do_send_message(chat_id, text, opts) do
     case api_client().send_message(chat_id, text, opts) do

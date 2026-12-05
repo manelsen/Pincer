@@ -47,6 +47,17 @@ defmodule Pincer.Channels.Telegram.Formatter do
   end
 
   @doc """
+  Applies reasoning visibility options and returns the Markdown for a Telegram
+  rich message (no HTML conversion: Telegram renders the Markdown itself).
+  """
+  @spec prepare_markdown(String.t() | nil, keyword()) :: String.t()
+  def prepare_markdown(text, opts \\ []) when is_list(opts) do
+    text
+    |> Formatting.format_reasoning(opts)
+    |> to_string()
+  end
+
+  @doc """
   Strips HTML formatting back into plain text for fallback delivery.
   """
   @spec html_to_plain_text(String.t() | nil) :: String.t() | nil
