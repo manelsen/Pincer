@@ -55,7 +55,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
   - The root application never does.
   - The fence test reads the declared lists and fails on any other mention. It walks:
     - `lib/**/*.{ex,exs}`, `config/**/*.exs` and the root `mix.exs`, where no vendor library may be named;
-    - `packages/*/lib/**/*.{ex,exs}` and `packages/*/mix.exs`, where a vendor library may be named only in its own package's declared edge modules and `mix.exs`, so `pincer_ports`, `pincer_shared` and every other package are scanned too.
+    - `packages/*/lib/**/*.{ex,exs}`, `packages/*/config/**/*.exs` and `packages/*/mix.exs`, where a vendor library may be named only in its own package's declared edge modules, `config/` and `mix.exs`, so `pincer_ports`, `pincer_shared` and every other package are scanned too.
   - It does not walk `test/` or `scripts/`. Tests may name the library to stub it, and a script that does is a build tool, not runtime.
   - A mention is the library's top module prefix followed by a dot (`Telegex.`, `ExGram.`, `Nostrum.`, `Slack.`) or its OTP app atom (`:telegex`, `:ex_gram`, `:nostrum`, `:slack_elixir`). Comments and `@moduledoc` count, so a doc that names the library has to live in an edge module too.
   - The prefix counts only as a top module: it may be written `Elixir.Slack.`, but a prefix preceded by another dot or a word character is not a mention, so `Pincer.Channels.Slack.API` does not mention `Slack.`. An atom counts only as the whole atom, so `:nostrum_message_api` does not mention `:nostrum`.

@@ -4,7 +4,7 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
 
   Each channel vendor library may be named only by the edge modules its channel package
   declares here (the API adapter and the module that must `use` a library behaviour) and
-  by that package's own `mix.exs`. The root application (`lib/`, `config/`, root
+  by that package's own `mix.exs` and `config/`. The root application (`lib/`, `config/`, root
   `mix.exs`) names none.
 
   A mention is the library's top module prefix followed by a dot (`Telegex.`, also as
@@ -82,6 +82,7 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
     "config/**/*.exs",
     "mix.exs",
     "packages/*/lib/**/*.{ex,exs}",
+    "packages/*/config/**/*.exs",
     "packages/*/mix.exs"
   ]
 
@@ -162,7 +163,8 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
   end
 
   defp allowed?(file, %{package: package, edges: edges}) do
-    file in edges or file == "packages/#{package}/mix.exs"
+    file in edges or file == "packages/#{package}/mix.exs" or
+      String.starts_with?(file, "packages/#{package}/config/")
   end
 
   defp mention_lines(lines, entry) do
