@@ -78,6 +78,23 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
     end
   end
 
+  describe "not_modified?/1" do
+    test "only a 400 \"message is not modified\" is an unchanged edit" do
+      assert RichMessage.not_modified?(%Telegex.Error{
+               error_code: 400,
+               description: "Bad Request: message is not modified: specified new message content"
+             })
+
+      refute RichMessage.not_modified?(%Telegex.Error{
+               error_code: 400,
+               description: "Bad Request: can't parse rich message"
+             })
+
+      refute RichMessage.not_modified?(%Telegex.Error{error_code: 400, description: nil})
+      refute RichMessage.not_modified?(%Telegex.RequestError{reason: :timeout})
+    end
+  end
+
   describe "send_params/3 and edit_params/4" do
     test "send carries the markdown in rich_message and the reply in reply_parameters" do
       markup = %{inline_keyboard: []}
@@ -236,6 +253,20 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
       end)
     end
 
+    test "a reply the HTML path would chunk skips the rich attempt" do
+      # 4000 < 4050 <= 4096: if Telegram refused it as rich, the HTML
+      # fallback would split it in two messages.
+      long = String.duplicate("a", 4050)
+
+      APIMock
+      |> expect(:send_message, fn 42, ^long, opts ->
+        assert opts[:parse_mode] == "HTML"
+        {:ok, %{message_id: 18}}
+      end)
+
+      assert {:ok, 18} = Transport.send_message(42, long, rich: true)
+    end
+
     test "without rich: true the HTML path is unchanged" do
       APIMock
       |> expect(:send_message, fn 42, "<b>oi</b>", opts ->
@@ -313,6 +344,18 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
       end)
 
       assert :ok = Transport.update_message(42, 5, String.duplicate("x", 4500), rich: true)
+    end
+
+    test "an edit the HTML path would truncate skips the rich attempt" do
+      long = String.duplicate("x", 4050)
+
+      APIMock
+      |> expect(:edit_message_text, fn 42, 5, ^long, opts ->
+        assert opts[:parse_mode] == "HTML"
+        {:ok, %{}}
+      end)
+
+      assert :ok = Transport.update_message(42, 5, long, rich: true)
     end
   end
 

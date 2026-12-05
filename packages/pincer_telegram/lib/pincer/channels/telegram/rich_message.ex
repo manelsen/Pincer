@@ -8,7 +8,8 @@ defmodule Pincer.Channels.Telegram.RichMessage do
   code, strike-through.
 
   This module builds the Bot API parameters and decides when a failed rich
-  message may go again through the HTML path (`fallback?/1`).
+  message may go again through the HTML path (`fallback?/1`) or already
+  shows the reply (`not_modified?/1`).
   """
 
   @send_passthrough [
@@ -23,16 +24,6 @@ defmodule Pincer.Channels.Telegram.RichMessage do
   @edit_passthrough [:reply_markup, :business_connection_id]
 
   @doc """
-  Maximum Markdown length sent as a rich message.
-
-  Telegram accepts up to 32768 characters in a rich message, but a refused
-  rich message falls back to the HTML path, whose limit is 4096. Longer
-  replies skip the rich attempt and keep the HTML chunking/truncation path.
-  """
-  @spec max_chars() :: pos_integer()
-  def max_chars, do: 4096
-
-  @doc """
   Whether a failed rich message should go again through the HTML path.
 
   Only when Telegram answered and refused the request itself: a 400, or a 404
@@ -42,13 +33,21 @@ defmodule Pincer.Channels.Telegram.RichMessage do
   arrived, and resending would duplicate it), nor are 401, 403 or 429.
   """
   @spec fallback?(term()) :: boolean()
-  def fallback?(%Telegex.Error{error_code: 400, description: description})
-      when is_binary(description),
-      do: not String.contains?(description, "message is not modified")
-
-  def fallback?(%Telegex.Error{error_code: 400}), do: true
+  def fallback?(%Telegex.Error{error_code: 400} = error), do: not not_modified?(error)
   def fallback?(%Telegex.Error{error_code: 404}), do: true
   def fallback?(_error), do: false
+
+  @doc """
+  Whether Telegram refused an edit because it changes nothing (a 400
+  "message is not modified"). Such an edit already shows the reply, so it
+  counts as delivered.
+  """
+  @spec not_modified?(term()) :: boolean()
+  def not_modified?(%Telegex.Error{error_code: 400, description: description})
+      when is_binary(description),
+      do: String.contains?(description, "message is not modified")
+
+  def not_modified?(_error), do: false
 
   @doc """
   Builds the `sendRichMessage` parameters.

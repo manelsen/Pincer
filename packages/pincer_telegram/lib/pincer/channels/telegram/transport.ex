@@ -18,6 +18,9 @@ defmodule Pincer.Channels.Telegram.Transport do
   alias Pincer.Channels.Telegram.Formatter
   alias Pincer.Channels.Telegram.RichMessage
 
+  # Telegram's text limit is 4096; the HTML path chunks (send) and truncates
+  # (edit) below it. A rich message goes only when it fits here, so a refused
+  # one always fits the HTML fallback in one piece.
   @max_message_chars 4000
   @chunk_delay_ms 100
   @too_long_descriptions ["Bad Request: message is too long", "Bad Request: text is too long"]
@@ -105,7 +108,7 @@ defmodule Pincer.Channels.Telegram.Transport do
   defp send_rich(chat_id, text, opts) do
     markdown = Formatter.prepare_markdown(text, opts)
 
-    if String.length(markdown) > RichMessage.max_chars() do
+    if String.length(markdown) > @max_message_chars do
       send_html(chat_id, text, opts)
     else
       case api_client().send_rich_message(chat_id, markdown, rich_opts(opts)) do
@@ -133,7 +136,7 @@ defmodule Pincer.Channels.Telegram.Transport do
   defp edit_rich(chat_id, message_id, text, opts) do
     markdown = Formatter.prepare_markdown(text, opts)
 
-    if String.length(markdown) > RichMessage.max_chars() do
+    if String.length(markdown) > @max_message_chars do
       edit_html(chat_id, message_id, Formatter.prepare_html(text, opts))
     else
       case api_client().edit_message_rich(chat_id, message_id, markdown, rich_opts(opts)) do
@@ -142,7 +145,7 @@ defmodule Pincer.Channels.Telegram.Transport do
 
         {:error, reason} ->
           cond do
-            not_modified?(reason) -> :ok
+            RichMessage.not_modified?(reason) -> :ok
             RichMessage.fallback?(reason) -> edit_rich_fallback(chat_id, message_id, text, opts, reason)
             true -> {:error, error_reason(reason)}
           end
@@ -160,11 +163,6 @@ defmodule Pincer.Channels.Telegram.Transport do
 
   defp rich_opts(opts),
     do: Keyword.drop(opts, [:parse_mode, :skip_formatting, :skip_reasoning_strip])
-
-  defp not_modified?(%Telegex.Error{error_code: 400, description: desc}) when is_binary(desc),
-    do: String.contains?(desc, "message is not modified")
-
-  defp not_modified?(_desc), do: false
 
   defp error_reason(%Telegex.Error{description: desc}), do: desc
   defp error_reason(reason), do: reason
