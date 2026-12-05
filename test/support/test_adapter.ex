@@ -34,6 +34,8 @@ defmodule Pincer.Channels.TestAdapter do
   def edit_message_rich(_chat_id, _message_id, _markdown, _opts), do: {:ok, %{}}
   @impl true
   def set_my_commands(_commands, _opts), do: {:ok, true}
+  @impl true
+  def send_chat_action(_chat_id, _action), do: {:ok, true}
 
   # Slack API
   @behaviour Pincer.Channels.Slack.API

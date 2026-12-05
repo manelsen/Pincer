@@ -21,11 +21,17 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
 
   @libraries [
     %{
-      library: :telegex,
-      prefixes: ["Telegex"],
-      apps: [:telegex],
+      # Telegex and ExGram, while the channel moves from one to the other (PRD-exgram).
+      library: :telegram,
+      prefixes: ["Telegex", "ExGram"],
+      apps: [:telegex, :ex_gram],
       package: "pincer_telegram",
-      edges: ["packages/pincer_telegram/lib/pincer/channels/telegram/api.ex"]
+      edges: [
+        "packages/pincer_telegram/lib/pincer/channels/telegram/api.ex",
+        # The kept Telegex adapter, the rollback switch until E4 deletes it (and this
+        # line: the edge test fails once the file is gone).
+        "packages/pincer_telegram/lib/pincer/channels/telegram/api/telegex_adapter.ex"
+      ]
     },
     %{
       library: :nostrum,
@@ -55,26 +61,20 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
 
   # {file, library, epic that removes it (or the reason it stays)}
   @known_exceptions [
-    # Telegram (Telegex): removed by the PRD-exgram epics named on each entry.
-    {"config/config.exs", :telegex, "E4-01: config :telegex leaves with the dependency"},
-    {"lib/pincer/adapters/attachment_fetcher.ex", :telegex,
+    # Telegram (Telegex, ExGram): removed by the PRD-exgram epics named on each entry.
+    {"config/config.exs", :telegram, "E4-01: config :telegex leaves with the dependency"},
+    {"lib/pincer/adapters/attachment_fetcher.ex", :telegram,
      "E2-03: download token from Pincer config"},
-    {"lib/pincer/core/ux/channel_interaction_policy.ex", :telegex,
+    {"lib/pincer/core/ux/channel_interaction_policy.ex", :telegram,
      "E2-01: Pincer-owned inline keyboards"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram.ex", :telegex,
-     "E1-01 (D4): token passed per call, no put_env(:telegex)"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/commands.ex", :telegex,
+    {"packages/pincer_telegram/lib/pincer/channels/telegram/commands.ex", :telegram,
      "E2-01: Pincer-owned inline keyboards"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/media.ex", :telegex,
+    {"packages/pincer_telegram/lib/pincer/channels/telegram/media.ex", :telegram,
      "E2-03: download token from Pincer config"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/menu.ex", :telegex,
+    {"packages/pincer_telegram/lib/pincer/channels/telegram/menu.ex", :telegram,
      "E2-01: Pincer-owned inline keyboards"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/rich_message.ex", :telegex,
-     "E1-02: Pincer-owned Telegram.Error"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/session.ex", :telegex,
-     "E1-03: send_chat_action joins the behaviour; E2-01: Pincer-owned inline keyboards"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/transport.ex", :telegex,
-     "E1-02: Pincer-owned Telegram.Error"}
+    {"packages/pincer_telegram/lib/pincer/channels/telegram/session.ex", :telegram,
+     "E2-01: Pincer-owned inline keyboards"}
   ]
 
   @scanned_globs [
@@ -121,6 +121,7 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
   end
 
   test "what counts as a mention" do
+    telegram = Enum.find(@libraries, &(&1.library == :telegram))
     slack = Enum.find(@libraries, &(&1.library == :slack_elixir))
     nostrum = Enum.find(@libraries, &(&1.library == :nostrum))
     mentions? = fn line, entry -> mention_lines([line], entry) == [1] end
@@ -131,6 +132,12 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
     assert mentions?.("    {:slack_elixir, \"~> 1.2\"}", slack)
     refute mentions?.("    Pincer.Channels.Slack.API.Adapter", slack)
     refute mentions?.("  Slack channel implementation (Socket Mode).", slack)
+
+    assert mentions?.("    ExGram.send_message(chat_id, text, opts)", telegram)
+    assert mentions?.("    Application.get_env(:ex_gram, :token)", telegram)
+    assert mentions?.("    {:error, %Telegex.Error{}}", telegram)
+    refute mentions?.("    Pincer.ExGram.Thing", telegram)
+    refute mentions?.("    Application.get_env(:pincer, :ex_gram_adapter)", telegram)
 
     assert mentions?.("  sends messages via Nostrum.", nostrum)
     assert mentions?.("    Application.ensure_all_started(:nostrum)", nostrum)

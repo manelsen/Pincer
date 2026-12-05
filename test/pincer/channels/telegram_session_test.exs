@@ -42,6 +42,24 @@ defmodule Pincer.Channels.Telegram.SessionTest do
     assert_receive :final_edited, 1_000
   end
 
+  test "the typing indicator goes through the API behaviour" do
+    chat_id = 44
+    test_pid = self()
+
+    APIMock
+    |> expect(:send_chat_action, fn ^chat_id, "typing" ->
+      send(test_pid, :typing_sent)
+      {:ok, true}
+    end)
+
+    {:ok, pid} = Session.start_link(chat_id)
+    allow(APIMock, self(), pid)
+
+    send(pid, {:agent_thinking, "pensando"})
+
+    assert_receive :typing_sent, 1_000
+  end
+
   test "final-only path sends one final message without cursor" do
     chat_id = 43
     test_pid = self()
@@ -70,7 +88,9 @@ defmodule Pincer.Channels.Telegram.SessionTest do
     |> expect(:send_message, fn ^chat_id, text, opts ->
       assert text == large_body
       assert opts[:parse_mode] == "HTML"
-      {:error, %Telegex.Error{error_code: 400, description: "Bad Request: message is too long"}}
+
+      {:error,
+       %Pincer.Channels.Telegram.Error{code: 400, description: "Bad Request: message is too long"}}
     end)
     |> expect(:send_message, fn ^chat_id, text, opts ->
       assert text == String.duplicate("a", 4000)

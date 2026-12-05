@@ -11,7 +11,7 @@
 
 ```text
 packages/pincer_telegram/
-  mix.exs                                         # deps: pincer_ports, pincer_shared, telegex, plug, earmark_parser, req
+  mix.exs                                         # deps: pincer_ports, pincer_shared, ex_gram, telegex (até E4), plug, earmark_parser, req
   priv/
     pincer_plugin.yaml                            # manifest descoberto por Pincer.Plugin.Manifest.discover/0
   lib/
@@ -19,7 +19,9 @@ packages/pincer_telegram/
     pincer/channels/
       telegram.ex                                 # Pincer.Channels.Telegram (Supervisor + Channel) & UpdatesProvider
       telegram/
-        api.ex                                    # Pincer.Channels.Telegram.API & API.Adapter (Telegex)
+        api.ex                                    # Pincer.Channels.Telegram.API & API.Adapter (ExGram)
+        api/telegex_adapter.ex                    # API.TelegexAdapter: rollback para Telegex até E4
+        error.ex                                  # Pincer.Channels.Telegram.Error (erro da Bot API, do Pincer)
         renderer.ex                               # Pincer.Channels.Telegram.Renderer (Markdown → HTML)
         response_envelope.ex                      # Pincer.Channels.Telegram.ResponseEnvelope (HTML footer + reasoning)
         session.ex                                # Pincer.Channels.Telegram.Session (GenServer por chat_id)

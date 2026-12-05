@@ -6,7 +6,7 @@ defmodule Telegex.Caller.Adapter.PincerRichMessageFake do
   @impl true
   def call(method, params, _opts) do
     send(Application.fetch_env!(:pincer, :rich_message_fake_owner), {:bot_api, method, params})
-    {:ok, %{message_id: 77}}
+    Application.get_env(:pincer, :rich_message_fake_reply, {:ok, %{message_id: 77}})
   end
 end
 
@@ -16,6 +16,7 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
   import Mox
 
   alias Pincer.Channels.Telegram.APIMock
+  alias Pincer.Channels.Telegram.Error
   alias Pincer.Channels.Telegram.RichMessage
   alias Pincer.Channels.Telegram.Transport
 
@@ -37,61 +38,62 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
   end
 
   defp api_error(code, description),
-    do: {:error, %Telegex.Error{error_code: code, description: description}}
+    do: {:error, %Error{code: code, description: description}}
 
   describe "fallback?/1" do
     test "only a refusal of the request itself falls back to HTML" do
-      assert RichMessage.fallback?(%Telegex.Error{
-               error_code: 400,
+      assert RichMessage.fallback?(%Error{
+               code: 400,
                description: "Bad Request: can't parse rich message"
              })
 
       # A Bot API server that predates rich messages does not know the method.
-      assert RichMessage.fallback?(%Telegex.Error{error_code: 404, description: "Not Found"})
+      assert RichMessage.fallback?(%Error{code: 404, description: "Not Found"})
     end
 
     test "an edit that changes nothing does not fall back, or the HTML edit strips formatting" do
-      refute RichMessage.fallback?(%Telegex.Error{
-               error_code: 400,
+      refute RichMessage.fallback?(%Error{
+               code: 400,
                description: "Bad Request: message is not modified: specified new message content"
              })
     end
 
     test "auth, permission and rate-limit errors do not fall back" do
-      refute RichMessage.fallback?(%Telegex.Error{error_code: 401, description: "Unauthorized"})
+      refute RichMessage.fallback?(%Error{code: 401, description: "Unauthorized"})
 
-      refute RichMessage.fallback?(%Telegex.Error{
-               error_code: 403,
+      refute RichMessage.fallback?(%Error{
+               code: 403,
                description: "Forbidden: bot was blocked by the user"
              })
 
-      refute RichMessage.fallback?(%Telegex.Error{
-               error_code: 429,
+      refute RichMessage.fallback?(%Error{
+               code: 429,
                description: "Too Many Requests: retry after 3"
              })
     end
 
     test "a failure that may have reached Telegram does not fall back (no duplicates)" do
-      refute RichMessage.fallback?(%Telegex.RequestError{reason: :timeout})
-      refute RichMessage.fallback?(%Telegex.RequestError{reason: :closed})
+      refute RichMessage.fallback?(%Error{code: :network, description: "timeout"})
+      refute RichMessage.fallback?(%Error{code: :network, description: "socket closed"})
+      refute RichMessage.fallback?(%Error{code: :client, description: "bad parameters"})
       refute RichMessage.fallback?(:econnrefused)
     end
   end
 
   describe "not_modified?/1" do
     test "only a 400 \"message is not modified\" is an unchanged edit" do
-      assert RichMessage.not_modified?(%Telegex.Error{
-               error_code: 400,
+      assert RichMessage.not_modified?(%Error{
+               code: 400,
                description: "Bad Request: message is not modified: specified new message content"
              })
 
-      refute RichMessage.not_modified?(%Telegex.Error{
-               error_code: 400,
+      refute RichMessage.not_modified?(%Error{
+               code: 400,
                description: "Bad Request: can't parse rich message"
              })
 
-      refute RichMessage.not_modified?(%Telegex.Error{error_code: 400, description: nil})
-      refute RichMessage.not_modified?(%Telegex.RequestError{reason: :timeout})
+      refute RichMessage.not_modified?(%Error{code: 400, description: nil})
+      refute RichMessage.not_modified?(%Error{code: :network, description: "timeout"})
     end
   end
 
@@ -222,11 +224,11 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
     test "a timeout is not retried, since the message may already have arrived" do
       APIMock
       |> expect(:send_rich_message, fn 42, _markdown, _opts ->
-        {:error, %Telegex.RequestError{reason: :timeout}}
+        {:error, %Error{code: :network, description: "timeout"}}
       end)
 
       capture_log(fn ->
-        assert {:error, %Telegex.RequestError{reason: :timeout}} =
+        assert {:error, %Error{code: :network, description: "timeout"}} =
                  Transport.send_message(42, "oi", rich: true)
       end)
     end
@@ -320,14 +322,14 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
         api_error(429, "Too Many Requests: retry after 3")
       end)
       |> expect(:edit_message_rich, fn 42, 5, _markdown, _opts ->
-        {:error, %Telegex.RequestError{reason: :timeout}}
+        {:error, %Error{code: :network, description: "timeout"}}
       end)
 
       capture_log(fn ->
         assert {:error, "Too Many Requests: retry after 3"} =
                  Transport.update_message(42, 5, "oi", rich: true)
 
-        assert {:error, %Telegex.RequestError{reason: :timeout}} =
+        assert {:error, %Error{code: :network, description: "timeout"}} =
                  Transport.update_message(42, 5, "oi", rich: true)
       end)
     end
@@ -359,7 +361,7 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
     end
   end
 
-  describe "API.Adapter" do
+  describe "API.TelegexAdapter (the rollback adapter)" do
     setup do
       previous = Application.fetch_env(:telegex, :caller_adapter)
       Application.put_env(:telegex, :caller_adapter, PincerRichMessageFake)
@@ -367,6 +369,7 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
 
       on_exit(fn ->
         Application.delete_env(:pincer, :rich_message_fake_owner)
+        Application.delete_env(:pincer, :rich_message_fake_reply)
 
         case previous do
           {:ok, adapter} -> Application.put_env(:telegex, :caller_adapter, adapter)
@@ -377,7 +380,7 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
 
     test "send_rich_message calls sendRichMessage with rich_message.markdown" do
       assert {:ok, %{message_id: 77}} =
-               Pincer.Channels.Telegram.API.Adapter.send_rich_message(42, @markdown,
+               Pincer.Channels.Telegram.API.TelegexAdapter.send_rich_message(42, @markdown,
                  reply_to_message_id: 3
                )
 
@@ -388,12 +391,46 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
 
     test "edit_message_rich calls editMessageText with rich_message and no text" do
       assert {:ok, _} =
-               Pincer.Channels.Telegram.API.Adapter.edit_message_rich(42, 9, @markdown, [])
+               Pincer.Channels.Telegram.API.TelegexAdapter.edit_message_rich(42, 9, @markdown, [])
 
       assert_received {:bot_api, "editMessageText", params}
       assert params[:message_id] == 9
       assert params[:rich_message] == %{markdown: @markdown}
       refute Keyword.has_key?(params, :text)
+    end
+
+    test "send_chat_action is part of the rollback adapter too" do
+      assert function_exported?(Pincer.Channels.Telegram.API.TelegexAdapter, :send_chat_action, 2)
+    end
+
+    test "Telegex errors become Pincer's Telegram.Error (D3)" do
+      Application.put_env(
+        :pincer,
+        :rich_message_fake_reply,
+        {:error,
+         %Telegex.Error{error_code: 400, description: "Bad Request: can't parse rich message"}}
+      )
+
+      assert {:error, %Error{code: 400, description: "Bad Request: can't parse rich message"}} =
+               Pincer.Channels.Telegram.API.TelegexAdapter.send_rich_message(42, @markdown, [])
+
+      Application.put_env(
+        :pincer,
+        :rich_message_fake_reply,
+        {:error, %Telegex.Error{error_code: 429, description: "Too Many Requests: retry after 7"}}
+      )
+
+      assert {:error, %Error{code: 429, retry_after: 7}} =
+               Pincer.Channels.Telegram.API.TelegexAdapter.edit_message_rich(42, 9, @markdown, [])
+
+      Application.put_env(
+        :pincer,
+        :rich_message_fake_reply,
+        {:error, %Telegex.RequestError{reason: :timeout}}
+      )
+
+      assert {:error, %Error{code: :network, description: "timeout"}} =
+               Pincer.Channels.Telegram.API.TelegexAdapter.send_rich_message(42, @markdown, [])
     end
   end
 end

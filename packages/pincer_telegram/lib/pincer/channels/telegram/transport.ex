@@ -15,6 +15,7 @@ defmodule Pincer.Channels.Telegram.Transport do
   require Logger
 
   alias Pincer.Channels.Shared.Chunking
+  alias Pincer.Channels.Telegram.Error
   alias Pincer.Channels.Telegram.Formatter
   alias Pincer.Channels.Telegram.RichMessage
 
@@ -24,6 +25,7 @@ defmodule Pincer.Channels.Telegram.Transport do
   @max_message_chars 4000
   @chunk_delay_ms 100
   @too_long_descriptions ["Bad Request: message is too long", "Bad Request: text is too long"]
+  @not_modified "Bad Request: message is not modified"
 
   @doc """
   Returns the configured Telegram API client module.
@@ -145,9 +147,14 @@ defmodule Pincer.Channels.Telegram.Transport do
 
         {:error, reason} ->
           cond do
-            RichMessage.not_modified?(reason) -> :ok
-            RichMessage.fallback?(reason) -> edit_rich_fallback(chat_id, message_id, text, opts, reason)
-            true -> {:error, error_reason(reason)}
+            RichMessage.not_modified?(reason) ->
+              :ok
+
+            RichMessage.fallback?(reason) ->
+              edit_rich_fallback(chat_id, message_id, text, opts, reason)
+
+            true ->
+              {:error, error_reason(reason)}
           end
       end
     end
@@ -164,10 +171,12 @@ defmodule Pincer.Channels.Telegram.Transport do
   defp rich_opts(opts),
     do: Keyword.drop(opts, [:parse_mode, :skip_formatting, :skip_reasoning_strip])
 
-  defp error_reason(%Telegex.Error{description: desc}), do: desc
+  # Telegram's refusals become their description; anything else (a network or
+  # client error) goes back as it is.
+  defp error_reason(%Error{code: code, description: desc}) when is_integer(code), do: desc
   defp error_reason(reason), do: reason
 
-  defp describe(%Telegex.Error{description: desc}), do: desc
+  defp describe(%Error{description: desc}), do: desc
   defp describe(reason), do: inspect(reason)
 
   defp do_send_message(chat_id, text, opts) do
@@ -175,10 +184,11 @@ defmodule Pincer.Channels.Telegram.Transport do
       {:ok, %{message_id: mid}} ->
         {:ok, mid}
 
-      {:error, %Telegex.Error{description: desc}} when desc in @too_long_descriptions ->
+      {:error, %Error{code: code, description: desc}}
+      when is_integer(code) and desc in @too_long_descriptions ->
         send_chunked(chat_id, text, opts)
 
-      {:error, %Telegex.Error{description: desc}} ->
+      {:error, %Error{code: code, description: desc}} when is_integer(code) ->
         handle_send_error(chat_id, text, opts, desc)
 
       {:error, reason} ->
@@ -223,7 +233,7 @@ defmodule Pincer.Channels.Telegram.Transport do
   defp edit_plain(chat_id, message_id, text, opts) do
     case api_client().edit_message_text(chat_id, message_id, text, opts) do
       {:ok, _} -> :ok
-      {:error, %Telegex.Error{description: "Bad Request: message is not modified"}} -> :ok
+      {:error, %Error{description: @not_modified}} -> :ok
       {:error, reason} -> {:error, reason}
     end
   end
@@ -233,13 +243,14 @@ defmodule Pincer.Channels.Telegram.Transport do
       {:ok, _} ->
         :ok
 
-      {:error, %Telegex.Error{description: "Bad Request: message is not modified"}} ->
+      {:error, %Error{description: @not_modified}} ->
         :ok
 
-      {:error, %Telegex.Error{description: desc}} when desc in @too_long_descriptions ->
+      {:error, %Error{code: code, description: desc}}
+      when is_integer(code) and desc in @too_long_descriptions ->
         edit_html_retry_truncated(chat_id, message_id, Formatter.truncate_html(html_text))
 
-      {:error, %Telegex.Error{description: desc}} ->
+      {:error, %Error{code: code, description: desc}} when is_integer(code) ->
         handle_edit_error(chat_id, message_id, html_text, desc)
 
       {:error, reason} ->
@@ -250,7 +261,7 @@ defmodule Pincer.Channels.Telegram.Transport do
   defp edit_html_retry_truncated(chat_id, message_id, truncated) do
     case api_client().edit_message_text(chat_id, message_id, truncated, parse_mode: "HTML") do
       {:ok, _} -> :ok
-      {:error, %Telegex.Error{description: "Bad Request: message is not modified"}} -> :ok
+      {:error, %Error{description: @not_modified}} -> :ok
       {:error, reason} -> {:error, reason}
     end
   end

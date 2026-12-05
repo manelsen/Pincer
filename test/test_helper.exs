@@ -3,6 +3,9 @@
 # `mix test --only chaos` / `--only stress`.
 ExUnit.start(exclude: [:docker, :bwrap, :chaos, :stress])
 
+# Ownership server of ExGram's test adapter (Telegram API adapter tests).
+{:ok, _} = ExGram.Adapter.Test.start_link()
+
 # Mock credentials
 System.put_env("MOCK_KEY", "test-token")
 

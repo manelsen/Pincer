@@ -14,6 +14,7 @@ defmodule Pincer.Channels.Telegram do
   - `Pincer.Channels.Telegram.Formatter` - Markdown/HTML translation & truncation helpers
   - `Pincer.Channels.Telegram.Transport` - Outbound Bot API sending, editing & chunking
   - `Pincer.Channels.Telegram.RichMessage` - Rich Message (Bot API 10.1) params & HTML fallback policy
+  - `Pincer.Channels.Telegram.Error` - A failed Bot API call, whatever the client library
   - `Pincer.Channels.Telegram.Session` - Per-chat streaming session GenServer
 
   ## Architecture
@@ -67,7 +68,7 @@ defmodule Pincer.Channels.Telegram do
 
     if token && token != "" do
       Logger.info("Starting Telegram Channel (Token OK)...")
-      Application.put_env(:telegex, :token, token)
+      Pincer.Channels.Telegram.API.put_token(token)
       Application.put_env(:pincer, :telegram_channel_config, config)
 
       children =

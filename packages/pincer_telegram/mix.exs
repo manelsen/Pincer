@@ -30,6 +30,7 @@ defmodule PincerTelegram.MixProject do
       {:pincer_ports, "~> 0.2"},
       {:pincer_shared, "~> 0.2"},
       {:telegex, "~> 1.8"},
+      {:ex_gram, "~> 0.72"},
       {:plug, "~> 1.15"},
       {:earmark_parser, "~> 1.4"},
       {:req, "~> 0.7"},

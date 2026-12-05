@@ -30,4 +30,7 @@ defmodule Pincer.Test.Stubs.Telegram do
 
   @impl true
   def set_my_commands(_commands, _opts), do: {:ok, true}
+
+  @impl true
+  def send_chat_action(_chat_id, _action), do: {:ok, true}
 end
