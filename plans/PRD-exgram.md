@@ -1,6 +1,6 @@
 # PRD: Telegram on ExGram
 
-**Status**: Proposed, 2026-12-05. Waiting for the maintainer's approval.
+**Status**: Approved, 2026-12-05. E0 in progress (#164).
 **Author**: Agent, at the maintainer's request.
 **Depends on**: nothing. PR #160 (rich messages through Telegex's generic caller) can merge first; epic E3 replaces its workaround.
 
@@ -58,6 +58,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
     - `packages/*/lib/**/*.{ex,exs}` and `packages/*/mix.exs`, where a vendor library may be named only in its own package's declared edge modules and `mix.exs`, so `pincer_ports`, `pincer_shared` and every other package are scanned too.
   - It does not walk `test/` or `scripts/`. Tests may name the library to stub it, and a script that does is a build tool, not runtime.
   - A mention is the library's top module prefix followed by a dot (`Telegex.`, `ExGram.`, `Nostrum.`, `Slack.`) or its OTP app atom (`:telegex`, `:ex_gram`, `:nostrum`, `:slack_elixir`). Comments and `@moduledoc` count, so a doc that names the library has to live in an edge module too.
+  - The prefix counts only as a top module: it may be written `Elixir.Slack.`, but a prefix preceded by another dot or a word character is not a mention, so `Pincer.Channels.Slack.API` does not mention `Slack.`. An atom counts only as the whole atom, so `:nostrum_message_api` does not mention `:nostrum`.
 - **D6. Explicit timeouts on the long poll.**
   - The HTTP receive timeout of `getUpdates` is `timeout` (seconds) plus a margin. Other calls have their own bounded timeout.
   - No call may wait forever.
@@ -82,7 +83,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
 
 ## Epics
 
-### E0: The fence (first, so it guards the rest)
+### E0: The fence (first, so it guards the rest) (#164)
 
 - **E0-01.** An architecture test applies D7 to every channel package with a vendor library:
   - `pincer_telegram` (Telegex, later ExGram);
@@ -100,7 +101,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
     - the root application names no channel library, except for a justified, commented exception;
     - Discord and Slack keep starting and stopping as before.
 
-### E1: ExGram behind the API behaviour
+### E1: ExGram behind the API behaviour (#165)
 
 - **E1-01.** Add `ex_gram` with `ExGram.Adapter.Req`. Rewrite `Telegram.API.Adapter` on ExGram with the token per call (D4) and explicit timeouts (D6). The Telegex adapter stays as `Telegram.API.TelegexAdapter` until E4, so rollback is a config change (see Rollout).
   - *Accepted when:* adapter tests on `ExGram.Adapter.Test` show the method name and parameters for each behaviour callback. `getUpdates` carries a receive timeout greater than its long-poll timeout.
@@ -109,7 +110,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
 - **E1-03.** `send_chat_action` joins the behaviour; `session.ex` stops calling the library directly.
   - *Accepted when:* no `Telegex.` call remains outside the adapter.
 
-### E2: Pincer's own types at the edges
+### E2: Pincer's own types at the edges (#166)
 
 - **E2-01.** Inline keyboards are built by a small Pincer module (plain maps in Bot API shape) instead of `Telegex.Type.*` structs. Session, menu, commands and the policy doc use it.
   - *Accepted when:* the request bodies for menus, approvals and the model picker are unchanged (same `callback_data`, same layout).
@@ -118,7 +119,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
 - **E2-03.** The token for file download comes from Pincer config (D4) in `media.ex` and `attachment_fetcher.ex`.
   - *Accepted when:* no code reads `Application.get_env(:telegex, ...)`.
 
-### E3: Rich messages, natively
+### E3: Rich messages, natively (#167)
 
 - **E3-01.** Replace PR #160's generic-caller calls with ExGram's `send_rich_message` and `edit_message_text` with `rich_message`. The fallback rules of #160 stay:
   - fall back to HTML only on 400 or 404;
@@ -127,7 +128,7 @@ Today the port between core and channels works: swapping Telegram for Discord is
   - never on 401, 403 or 429.
   - *Accepted when:* #160's tests pass unchanged against the new adapter.
 
-### E4: Telegex leaves
+### E4: Telegex leaves (#168)
 
 - **E4-01.** Remove the dependency, `config :telegex`, the Finch caller test and the Plug exception in `check_packages.exs`. Update the architecture tests and docs. The fence's Telegram entry names ExGram, with `telegram/api.ex` as its only edge module.
   - *Accepted when:*
