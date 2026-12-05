@@ -6,7 +6,7 @@ defmodule Pincer.Channels.Telegram.Commands do
   require Logger
 
   alias Pincer.Channels.Shared.{Pairing, ProjectBridge}
-  alias Pincer.Channels.Telegram.{Menu, Session, Transport}
+  alias Pincer.Channels.Telegram.{Keyboard, Menu, Session, Transport}
 
   @doc """
   Registers Telegram bot commands using `PincerPorts.UX.registerable_commands/2`.
@@ -49,7 +49,7 @@ defmodule Pincer.Channels.Telegram.Commands do
       Menu.interaction_unavailable(chat_id)
     else
       Transport.send_message(chat_id, "🔧 <b>Selecione o Provider:</b>",
-        reply_markup: %Telegex.Type.InlineKeyboardMarkup{inline_keyboard: buttons}
+        reply_markup: Keyboard.inline(buttons)
       )
     end
   end

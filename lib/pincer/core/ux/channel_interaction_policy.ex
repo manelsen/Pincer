@@ -64,7 +64,7 @@ defmodule Pincer.Core.UX.ChannelInteractionPolicy do
   canonical ones recognised by `parse/2` (`"appr:y"` / `"appr:n"`).
 
   Channel adapters map this list to their native button types, e.g.:
-  - Telegram: `%Telegex.Type.InlineKeyboardButton{text: label, callback_data: payload}`
+  - Telegram: `%{text: label, callback_data: payload}` (`Pincer.Channels.Telegram.Keyboard.button/2`)
   - Discord: `%{type: 2, label: label, custom_id: payload, style: 1}`
   """
   @spec approval_button_spec() :: [{label :: String.t(), payload :: String.t()}]

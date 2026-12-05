@@ -65,16 +65,8 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
     {"config/config.exs", :telegram, "E4-01: config :telegex leaves with the dependency"},
     {"lib/pincer/adapters/attachment_fetcher.ex", :telegram,
      "E2-03: download token from Pincer config"},
-    {"lib/pincer/core/ux/channel_interaction_policy.ex", :telegram,
-     "E2-01: Pincer-owned inline keyboards"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/commands.ex", :telegram,
-     "E2-01: Pincer-owned inline keyboards"},
     {"packages/pincer_telegram/lib/pincer/channels/telegram/media.ex", :telegram,
-     "E2-03: download token from Pincer config"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/menu.ex", :telegram,
-     "E2-01: Pincer-owned inline keyboards"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/session.ex", :telegram,
-     "E2-01: Pincer-owned inline keyboards"}
+     "E2-03: download token from Pincer config"}
   ]
 
   @scanned_globs [

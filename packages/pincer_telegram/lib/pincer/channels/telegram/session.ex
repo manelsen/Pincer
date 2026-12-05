@@ -5,6 +5,7 @@ defmodule Pincer.Channels.Telegram.Session do
   """
   use PincerPorts.Channel
   alias Pincer.Channels.Shared.SessionBridge
+  alias Pincer.Channels.Telegram.Keyboard
   alias Pincer.Channels.Telegram.ResponseEnvelope
   alias Pincer.Channels.Telegram.Transport
 
@@ -49,7 +50,8 @@ defmodule Pincer.Channels.Telegram.Session do
   @doc """
   Ensures the core session process for `context` is running.
   """
-  @spec ensure_core_started(PincerPorts.Session.Context.t()) :: :ok | {:ok, pid()} | {:error, term()}
+  @spec ensure_core_started(PincerPorts.Session.Context.t()) ::
+          :ok | {:ok, pid()} | {:error, term()}
   def ensure_core_started(%PincerPorts.Session.Context{} = context) do
     SessionBridge.ensure_started(context,
       on_start: fn sid ->
@@ -196,16 +198,10 @@ defmodule Pincer.Channels.Telegram.Session do
   def on_approval_ui(_call_id, command, state) do
     text = PincerPorts.ChannelPolicy.approval_message(:telegram, command)
 
-    buttons =
-      PincerPorts.ChannelPolicy.approval_button_spec()
-      |> Enum.map(fn {label, payload} ->
-        %Telegex.Type.InlineKeyboardButton{text: label, callback_data: payload}
-      end)
-
     Pincer.Channels.Telegram.send_message(
       state.chat_id,
       text,
-      reply_markup: %Telegex.Type.InlineKeyboardMarkup{inline_keyboard: [buttons]}
+      reply_markup: Keyboard.approval(PincerPorts.ChannelPolicy.approval_button_spec())
     )
 
     state
