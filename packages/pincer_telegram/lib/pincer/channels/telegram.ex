@@ -67,7 +67,7 @@ defmodule Pincer.Channels.Telegram do
 
     if token && token != "" do
       Logger.info("Starting Telegram Channel (Token OK)...")
-      Application.put_env(:telegex, :token, token)
+      Pincer.Channels.Telegram.API.put_token(token)
       Application.put_env(:pincer, :telegram_channel_config, config)
 
       children =

@@ -1,6 +1,15 @@
 defmodule Pincer.Channels.Telegram.API do
   @moduledoc """
-  Behavior for Telegram API interactions via Telegex.
+  The Telegram Bot API, as the channel uses it.
+
+  `Pincer.Channels.Telegram.API.Adapter` implements it on ExGram. The previous
+  implementation, on Telegex, stays as `Pincer.Channels.Telegram.API.TelegexAdapter`
+  until epic E4 of `plans/PRD-exgram.md`, so rolling back is a config change:
+
+      config :pincer, :telegram_api, Pincer.Channels.Telegram.API.TelegexAdapter
+
+  The bot token is Pincer config (`put_token/1`), and the ExGram adapter passes it on
+  each call (D4).
   """
   @callback delete_webhook() :: {:ok, boolean()} | {:error, any()}
   @callback get_updates(opts :: keyword()) :: {:ok, [map()]} | {:error, any()}
@@ -9,7 +18,7 @@ defmodule Pincer.Channels.Telegram.API do
               {:ok, any()} | {:error, any()}
   @callback send_document(
               chat_id :: integer() | String.t(),
-              document :: Telegex.Type.InputFile.t() | String.t(),
+              document :: String.t(),
               opts :: keyword()
             ) :: {:ok, any()} | {:error, any()}
   @callback edit_message_text(
@@ -31,52 +40,149 @@ defmodule Pincer.Channels.Telegram.API do
             ) :: {:ok, any()} | {:error, any()}
   @callback set_my_commands(commands :: [map()], opts :: keyword()) ::
               {:ok, boolean()} | {:error, any()}
+
+  @doc """
+  Stores the bot token in Pincer config, where the adapters read it.
+
+  Until E2-03 (media download) and E4 (the Telegex adapter), the token is also put in
+  Telegex's app env, which those two still read.
+  """
+  @spec put_token(String.t()) :: :ok
+  def put_token(token) when is_binary(token) do
+    Application.put_env(:pincer, :telegram_token, token)
+    Application.put_env(:telegex, :token, token)
+  end
+
+  @doc """
+  The bot token from Pincer config, or `nil` when the channel has none.
+  """
+  @spec token() :: String.t() | nil
+  def token do
+    case Application.get_env(:pincer, :telegram_token) do
+      token when is_binary(token) and token != "" -> token
+      _ -> nil
+    end
+  end
 end
 
 defmodule Pincer.Channels.Telegram.API.Adapter do
   @moduledoc """
-  Real implementation of Telegram API using Telegex.
+  The Telegram Bot API on ExGram, used as a client only (D1): Pincer keeps its own
+  poller, offset and supervision.
+
+  HTTP goes through `ExGram.Adapter.Req` (D2). Each call carries the token from
+  Pincer config (D4); without one, nothing is sent.
+
+  ## Timeouts (D6)
+
+  No call waits without a bound:
+
+    * connect: 10 s; checking a connection out of the pool: 5 s;
+    * `getUpdates`: the long-poll `timeout` (seconds) plus 10 s, so the HTTP
+      receive always outlasts Telegram's own wait (the poller asks for 5 s, so 15 s);
+    * `sendDocument` (an upload): 120 s;
+    * every other call: 30 s.
+
+  Parameters are not type-checked by ExGram (`check_params: false`): the channel
+  builds its own reply markups as maps, and Telegram validates the request.
   """
   @behaviour Pincer.Channels.Telegram.API
 
+  alias Pincer.Channels.Telegram.API
   alias Pincer.Channels.Telegram.RichMessage
 
-  @impl true
-  def delete_webhook(), do: Telegex.delete_webhook()
+  @connect_timeout 10_000
+  @pool_timeout 5_000
+  @receive_timeout 30_000
+  @upload_receive_timeout 120_000
+  @long_poll_margin 10_000
 
   @impl true
-  def get_updates(opts), do: Telegex.get_updates(opts)
+  def delete_webhook do
+    request(@receive_timeout, &ExGram.delete_webhook/1)
+  end
 
   @impl true
-  def get_file(file_id), do: Telegex.get_file(file_id)
+  def get_updates(opts) do
+    long_poll_ms = Keyword.get(opts, :timeout, 0) * 1_000
+
+    request(long_poll_ms + @long_poll_margin, &ExGram.get_updates(opts ++ &1))
+  end
 
   @impl true
-  def send_message(chat_id, text, opts), do: Telegex.send_message(chat_id, text, opts)
+  def get_file(file_id) do
+    request(@receive_timeout, &ExGram.get_file(file_id, &1))
+  end
 
   @impl true
-  def send_document(chat_id, document, opts),
-    do: Telegex.send_document(chat_id, document, opts)
+  def send_message(chat_id, text, opts) do
+    request(@receive_timeout, &ExGram.send_message(chat_id, text, reply_opts(opts) ++ &1))
+  end
+
+  @impl true
+  def send_document(chat_id, document, opts) do
+    document = if File.regular?(document), do: {:file, document}, else: document
+
+    request(@upload_receive_timeout, &ExGram.send_document(chat_id, document, opts ++ &1))
+  end
 
   @impl true
   def edit_message_text(chat_id, message_id, text, opts) do
-    Telegex.edit_message_text(text, Keyword.merge(opts, chat_id: chat_id, message_id: message_id))
+    params = Keyword.merge(opts, chat_id: chat_id, message_id: message_id, text: text)
+
+    request(@receive_timeout, &ExGram.edit_message_text(params ++ &1))
   end
 
-  # Telegex 1.8 predates Bot API 10.1, so rich messages go through its
-  # generic caller, which keeps its HTTP client and error structs.
   @impl true
   def send_rich_message(chat_id, markdown, opts) do
-    Telegex.Caller.call("sendRichMessage", RichMessage.send_params(chat_id, markdown, opts))
+    params = RichMessage.send_params(chat_id, markdown, opts)
+    {rich_message, params} = Keyword.pop!(params, :rich_message)
+    params = Keyword.delete(params, :chat_id)
+
+    request(@receive_timeout, &ExGram.send_rich_message(chat_id, rich_message, params ++ &1))
   end
 
   @impl true
   def edit_message_rich(chat_id, message_id, markdown, opts) do
-    Telegex.Caller.call(
-      "editMessageText",
-      RichMessage.edit_params(chat_id, message_id, markdown, opts)
-    )
+    params = RichMessage.edit_params(chat_id, message_id, markdown, opts)
+
+    request(@receive_timeout, &ExGram.edit_message_text(params ++ &1))
   end
 
   @impl true
-  def set_my_commands(commands, opts \\ []), do: Telegex.set_my_commands(commands, opts)
+  def set_my_commands(commands, opts \\ []) do
+    request(@receive_timeout, &ExGram.set_my_commands(commands, opts ++ &1))
+  end
+
+  # Runs `call` with the options every ExGram call carries, or sends nothing when the
+  # channel has no token (ExGram would otherwise fall back to its own app env).
+  defp request(receive_timeout, call) do
+    case API.token() do
+      nil ->
+        {:error, :missing_token}
+
+      token ->
+        call.(
+          token: token,
+          adapter: http_adapter(),
+          check_params: false,
+          adapter_opts: [
+            connect_timeout: @connect_timeout,
+            pool_timeout: @pool_timeout,
+            receive_timeout: receive_timeout
+          ]
+        )
+    end
+  end
+
+  defp http_adapter, do: Application.get_env(:pincer, :telegram_http_adapter, ExGram.Adapter.Req)
+
+  # sendMessage has no `reply_to_message_id` since Bot API 7.0, and ExGram drops
+  # unknown options, so a reply goes as `reply_parameters`.
+  defp reply_opts(opts) do
+    case Keyword.pop(opts, :reply_to_message_id) do
+      {nil, opts} -> opts
+      {message_id, opts} -> Keyword.put_new(opts, :reply_parameters, %{message_id: message_id})
+    end
+  end
 end

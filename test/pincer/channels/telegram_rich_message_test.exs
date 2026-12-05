@@ -359,7 +359,7 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
     end
   end
 
-  describe "API.Adapter" do
+  describe "API.TelegexAdapter (the rollback adapter)" do
     setup do
       previous = Application.fetch_env(:telegex, :caller_adapter)
       Application.put_env(:telegex, :caller_adapter, PincerRichMessageFake)
@@ -377,7 +377,7 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
 
     test "send_rich_message calls sendRichMessage with rich_message.markdown" do
       assert {:ok, %{message_id: 77}} =
-               Pincer.Channels.Telegram.API.Adapter.send_rich_message(42, @markdown,
+               Pincer.Channels.Telegram.API.TelegexAdapter.send_rich_message(42, @markdown,
                  reply_to_message_id: 3
                )
 
@@ -388,7 +388,7 @@ defmodule Pincer.Channels.Telegram.RichMessageTest do
 
     test "edit_message_rich calls editMessageText with rich_message and no text" do
       assert {:ok, _} =
-               Pincer.Channels.Telegram.API.Adapter.edit_message_rich(42, 9, @markdown, [])
+               Pincer.Channels.Telegram.API.TelegexAdapter.edit_message_rich(42, 9, @markdown, [])
 
       assert_received {:bot_api, "editMessageText", params}
       assert params[:message_id] == 9
