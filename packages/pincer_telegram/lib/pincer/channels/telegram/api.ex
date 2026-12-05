@@ -107,6 +107,16 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
 
   Parameters are not type-checked by ExGram (`check_params: false`): the channel
   builds its own reply markups as maps, and Telegram validates the request.
+
+  ## getUpdates is read raw (E2-04)
+
+  ExGram decodes every answer into its models, and the decoding is strict: one update
+  with a value its models do not know (a new reaction type, a field of an unexpected
+  type) fails the whole batch. The poller would then stay on that offset and the bot
+  would hear nothing until a library upgrade. So `get_updates/1` calls the HTTP
+  adapter itself (`c:ExGram.Adapter.request/4`, the same adapter, token and timeouts)
+  and returns the updates as Telegram sent them, JSON with atom keys. ExGram offers no
+  call that skips its model decoding, and the channel reads plain maps anyway (D3).
   """
   @behaviour Pincer.Channels.Telegram.API
 
@@ -128,8 +138,9 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
   @impl true
   def get_updates(opts) do
     long_poll_ms = Keyword.get(opts, :timeout, 0) * 1_000
+    params = for {key, value} <- opts, not is_nil(value), into: %{}, do: {key, value}
 
-    request(long_poll_ms + @long_poll_margin, &ExGram.get_updates(opts ++ &1))
+    raw_request("getUpdates", params, long_poll_ms + @long_poll_margin)
   end
 
   @impl true
@@ -185,24 +196,42 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
   # Runs `call` with the options every ExGram call carries, or sends nothing when the
   # channel has no token (ExGram would otherwise fall back to its own app env).
   defp request(receive_timeout, call) do
-    case API.token() do
-      nil ->
-        {:error, Error.client("no Telegram bot token configured")}
+    with_token(fn token ->
+      call.(
+        token: token,
+        adapter: http_adapter(),
+        check_params: false,
+        adapter_opts: adapter_opts(receive_timeout)
+      )
+    end)
+  end
 
-      token ->
-        [
-          token: token,
-          adapter: http_adapter(),
-          check_params: false,
-          adapter_opts: [
-            connect_timeout: @connect_timeout,
-            pool_timeout: @pool_timeout,
-            receive_timeout: receive_timeout
-          ]
-        ]
-        |> call.()
-        |> to_pincer_error()
+  # A Bot API call through the HTTP adapter alone, without ExGram's model decoding:
+  # the result is the decoded JSON (see "getUpdates is read raw").
+  defp raw_request(method, params, receive_timeout) do
+    with_token(fn token ->
+      http_adapter().request(
+        :post,
+        "/bot#{token}/#{method}",
+        params,
+        adapter_opts(receive_timeout)
+      )
+    end)
+  end
+
+  defp with_token(call) do
+    case API.token() do
+      nil -> {:error, Error.client("no Telegram bot token configured")}
+      token -> token |> call.() |> to_pincer_error()
     end
+  end
+
+  defp adapter_opts(receive_timeout) do
+    [
+      connect_timeout: @connect_timeout,
+      pool_timeout: @pool_timeout,
+      receive_timeout: receive_timeout
+    ]
   end
 
   # D3: no ExGram struct leaves the adapter, neither an error nor a model.

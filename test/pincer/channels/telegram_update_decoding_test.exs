@@ -10,11 +10,10 @@ end
 
 defmodule Pincer.Channels.Telegram.UpdateDecodingTest do
   @moduledoc """
-  E2-02 of `plans/PRD-exgram.md`: every update fixture under
-  `test/fixtures/telegram/` goes through the ExGram adapter's `getUpdates`
-  (ExGram decodes it into its model structs) and comes out of the adapter as the
-  plain map Telegram sent (D3), so `Update.process/1` produces the same events as
-  for the raw payload.
+  E2-02 and E2-04 of `plans/PRD-exgram.md`: every update fixture under
+  `test/fixtures/telegram/` goes through the ExGram adapter's `getUpdates` and comes
+  out of it as the plain map Telegram sent (D3), field for field, so
+  `Update.process/1` produces the same events as for the raw payload.
   """
   use ExUnit.Case, async: false
   import Mox
@@ -26,11 +25,6 @@ defmodule Pincer.Channels.Telegram.UpdateDecodingTest do
 
   @fixtures "test/fixtures/telegram"
   @token "123456:TEST-TOKEN"
-
-  # Fields of the fixtures that the Bot API no longer has (`forward_from` and
-  # `forward_date` became `forward_origin` in Bot API 7.0), so ExGram's models drop
-  # them. Nothing in the channel reads them.
-  @removed_from_bot_api [:forward_from, :forward_date]
 
   setup do
     previous = %{
@@ -88,17 +82,6 @@ defmodule Pincer.Channels.Telegram.UpdateDecodingTest do
     API.Adapter.get_updates(offset: 0, timeout: 5)
   end
 
-  defp without_removed_fields(%{} = map) when not is_struct(map) do
-    map
-    |> Map.drop(@removed_from_bot_api)
-    |> Map.new(fn {k, v} -> {k, without_removed_fields(v)} end)
-  end
-
-  defp without_removed_fields(list) when is_list(list),
-    do: Enum.map(list, &without_removed_fields/1)
-
-  defp without_removed_fields(value), do: value
-
   defp structs_in(%_{} = struct), do: [struct.__struct__]
 
   defp structs_in(%{} = map), do: Enum.flat_map(Map.values(map), &structs_in/1)
@@ -121,7 +104,7 @@ defmodule Pincer.Channels.Telegram.UpdateDecodingTest do
     assert {:ok, decoded} = get_updates_through_exgram(updates)
 
     assert structs_in(decoded) == []
-    assert decoded == without_removed_fields(updates)
+    assert decoded == updates
   end
 
   test "the poller's update_id match keeps working" do

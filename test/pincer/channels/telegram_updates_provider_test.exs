@@ -107,6 +107,68 @@ defmodule Pincer.Channels.Telegram.UpdatesProviderTest do
     assert %{offset: 1031} = :sys.get_state(pid)
   end
 
+  # E2-04: one update whose processing raises does not hold the others back, and the
+  # offset still moves past every update of the batch.
+  test "an update that raises is logged by update_id and skipped", %{offset_path: offset_path} do
+    test_pid = self()
+
+    updates =
+      for {id, chat_id} <- [{501, 71}, {502, 666}, {503, 73}] do
+        %{
+          update_id: id,
+          callback_query: %{
+            id: "cb#{id}",
+            data: "show_menu",
+            message: %{message_id: 1, chat: %{id: chat_id, type: "group"}}
+          }
+        }
+      end
+
+    APIMock
+    |> expect(:get_updates, fn _opts -> {:ok, updates} end)
+    |> stub(:send_message, fn
+      666, _text, _opts ->
+        raise "boom on 666"
+
+      chat_id, _text, _opts ->
+        send(test_pid, {:menu_sent, chat_id})
+        {:ok, %{message_id: 2}}
+    end)
+
+    pid = start_supervised!({UpdatesProvider, [offset_path: offset_path]})
+    allow(APIMock, self(), pid)
+
+    log =
+      capture_log(fn ->
+        send(pid, :poll)
+        _ = :sys.get_state(pid)
+      end)
+
+    assert_received {:menu_sent, 71}
+    assert_received {:menu_sent, 73}
+    assert log =~ "502"
+    assert log =~ "boom on 666"
+    assert %{offset: 504, failures: 0} = :sys.get_state(pid)
+    assert File.read!(offset_path) == "504\n"
+  end
+
+  test "the offset moves past the highest update_id, whatever the batch ends with", %{
+    offset_path: offset_path
+  } do
+    APIMock
+    |> expect(:get_updates, fn _opts -> {:ok, [%{update_id: 601}, %{update_id: 602}, %{}]} end)
+
+    pid = start_supervised!({UpdatesProvider, [offset_path: offset_path]})
+    allow(APIMock, self(), pid)
+
+    capture_log(fn ->
+      send(pid, :poll)
+      _ = :sys.get_state(pid)
+    end)
+
+    assert %{offset: 603} = :sys.get_state(pid)
+  end
+
   # SPR-047: polling error increments failure counter, success resets it
   test "failure counter increments on error and resets on success", %{
     offset_path: offset_path

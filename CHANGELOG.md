@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Telegram inline keyboards (menus, approvals, the model picker) are plain maps in Bot API shape, built by `Pincer.Channels.Telegram.Keyboard`, instead of Telegex structs (PRD-exgram, E2-01). What Telegram receives does not change.
 - Telegram API adapters return what Telegram sent as plain maps (no `ExGram.Model.*` or `Telegex.Type.*` structs, no absent fields), so updates reach `Update.process/1` in Bot API shape (PRD-exgram, E2-02).
 - Telegram file downloads (voice and audio transcription, `telegram://file/` attachments) read the bot token from Pincer config (`:pincer, :telegram_token`) instead of Telegex's app env, and download nothing without one (PRD-exgram, E2-03).
+- Telegram reads `getUpdates` raw through ExGram's HTTP adapter, without ExGram's model decoding, so one update its models do not know (a new reaction type, a field of an unexpected type) no longer fails the whole batch and leaves the bot deaf. The poller moves its offset past the highest `update_id` of each batch, and an update whose processing fails is logged with its `update_id` and skipped (PRD-exgram, E2-04).
 
 ## [0.2.0] - 2026-11-27
 

@@ -117,6 +117,49 @@ defmodule Pincer.Channels.Telegram.APIAdapterTest do
       assert opts[:receive_timeout] > 5_000
     end
 
+    # E2-04: one update ExGram's models cannot decode must not fail the whole batch
+    # (the poller would stay on that offset forever). getUpdates comes back raw.
+    test "get_updates returns updates ExGram's models would reject, as Telegram sent them" do
+      updates = [
+        %{
+          update_id: 20,
+          message_reaction: %{
+            chat: %{id: 42, type: "private"},
+            message_id: 3,
+            date: 1,
+            old_reaction: [],
+            new_reaction: [%{type: "a_reaction_type_from_a_future_bot_api", x: 1}]
+          }
+        },
+        %{
+          update_id: 21,
+          callback_query: %{
+            id: 12_345_678,
+            from: %{id: 1, is_bot: false, first_name: "A"},
+            chat_instance: "1",
+            data: "show_menu",
+            message: %{message_id: 1, date: 1, chat: %{id: 42, type: "private"}}
+          }
+        },
+        %{
+          update_id: 22,
+          message: %{
+            message_id: 2,
+            date: 1,
+            chat: %{id: 42, type: "private"},
+            text: "oi",
+            forward_date: 1,
+            a_field_from_a_future_bot_api: %{y: 2}
+          }
+        }
+      ]
+
+      expect_call(:get_updates, updates)
+
+      assert Adapter.get_updates(offset: 20, timeout: 5) == {:ok, updates}
+      "getUpdates" |> assert_http() |> assert_bounded()
+    end
+
     test "a longer long poll gets a longer receive timeout" do
       expect_call(:get_updates, [])
 
