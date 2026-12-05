@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Telegram sends and edits the agent's final reply as a Rich Message (`sendRichMessage` / `editMessageText` with `rich_message`, Bot API 10.1), carrying the agent's Markdown so Telegram renders tables, headings, lists and code. When Telegram refuses the request itself (a 400, or a 404 from a Bot API server without rich messages), the reply goes through the previous HTML path, which keeps its plain-text fallback. A 400 "message is not modified", timeouts, network errors, 401, 403 and 429 are never retried. Replies over 4096 characters keep the HTML chunking and truncation path. The `Pincer.Channels.Telegram.API` behaviour gains `send_rich_message/3` and `edit_message_rich/4`.
 - Telegram inline keyboards (menus, approvals, the model picker) are plain maps in Bot API shape, built by `Pincer.Channels.Telegram.Keyboard`, instead of Telegex structs (PRD-exgram, E2-01). What Telegram receives does not change.
 - Telegram API adapters return what Telegram sent as plain maps (no `ExGram.Model.*` or `Telegex.Type.*` structs, no absent fields), so updates reach `Update.process/1` in Bot API shape (PRD-exgram, E2-02).
+- Telegram file downloads (voice and audio transcription, `telegram://file/` attachments) read the bot token from Pincer config (`:pincer, :telegram_token`) instead of Telegex's app env, and download nothing without one (PRD-exgram, E2-03).
 
 ## [0.2.0] - 2026-11-27
 

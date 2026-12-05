@@ -66,8 +66,8 @@ defmodule Pincer.Channels.Telegram.API do
   @doc """
   Stores the bot token in Pincer config, where the adapters read it.
 
-  Until E2-03 (media download) and E4 (the Telegex adapter), the token is also put in
-  Telegex's app env, which those two still read.
+  Media download reads it from here too (D4). Until E4 removes the Telegex adapter,
+  the token is also put in Telegex's app env, which only that rollback adapter reads.
   """
   @spec put_token(String.t()) :: :ok
   def put_token(token) when is_binary(token) do

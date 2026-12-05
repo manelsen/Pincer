@@ -22,7 +22,7 @@ defmodule Pincer.Adapters.AttachmentFetcher do
   end
 
   defp resolve("telegram://file/" <> path, _mode, opts) do
-    case Keyword.get_lazy(opts, :telegram_token, fn -> Application.get_env(:telegex, :token) end) do
+    case Keyword.get_lazy(opts, :telegram_token, &telegram_token/0) do
       token when is_binary(token) and token != "" ->
         {:ok, "https://api.telegram.org/file/bot#{token}/#{path}", 0}
 
@@ -37,6 +37,11 @@ defmodule Pincer.Adapters.AttachmentFetcher do
     do: {:ok, url, @max_redirects}
 
   defp resolve(_reference, {:inline, _limit}, _opts), do: {:error, :invalid_attachment_url}
+
+  # The bot token is Pincer config (`plans/PRD-exgram.md`, D4), which the Telegram
+  # channel stores under this key (`Pincer.Channels.Telegram.API.put_token/1`). It is
+  # read from app env so the root application does not depend on the channel package.
+  defp telegram_token, do: Application.get_env(:pincer, :telegram_token)
 
   defp download(url, :workspace, http_client, _redirects) do
     case http_client.(url, decode_body: false, redirect: false, receive_timeout: 300_000)

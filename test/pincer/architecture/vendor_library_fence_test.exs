@@ -62,11 +62,7 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
   # {file, library, epic that removes it (or the reason it stays)}
   @known_exceptions [
     # Telegram (Telegex, ExGram): removed by the PRD-exgram epics named on each entry.
-    {"config/config.exs", :telegram, "E4-01: config :telegex leaves with the dependency"},
-    {"lib/pincer/adapters/attachment_fetcher.ex", :telegram,
-     "E2-03: download token from Pincer config"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/media.ex", :telegram,
-     "E2-03: download token from Pincer config"}
+    {"config/config.exs", :telegram, "E4-01: config :telegex leaves with the dependency"}
   ]
 
   @scanned_globs [

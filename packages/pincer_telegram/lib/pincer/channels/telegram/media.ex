@@ -6,6 +6,7 @@ defmodule Pincer.Channels.Telegram.Media do
   require Logger
 
   alias Pincer.Channels.Shared.Attachments
+  alias Pincer.Channels.Telegram.API
   alias Pincer.Channels.Telegram.Transport
 
   @max_attachment_bytes 104_857_600
@@ -116,14 +117,24 @@ defmodule Pincer.Channels.Telegram.Media do
 
   defp handle_audio_transcription(file_id, ext, api_client) do
     with {:ok, file_path} <- resolve_file_path(api_client, file_id),
-         token <- Application.get_env(:telegex, :token),
-         url <- "https://api.telegram.org/file/bot#{token}/#{file_path}",
+         {:ok, url} <- file_url(file_path),
          {:ok, %{status: 200, body: body}} when is_binary(body) <-
            Req.get(url, receive_timeout: 300_000) do
       transcribe_audio_body(body, file_id, ext)
     else
       {:ok, _response} -> {:error, :download_failed}
       _ -> {:error, :transcription_failed}
+    end
+  end
+
+  @doc false
+  # The download URL of a Telegram file, with the bot token from Pincer config (D4).
+  # Without a token nothing is downloaded.
+  @spec file_url(String.t()) :: {:ok, String.t()} | {:error, :telegram_token_missing}
+  def file_url(file_path) do
+    case API.token() do
+      nil -> {:error, :telegram_token_missing}
+      token -> {:ok, "https://api.telegram.org/file/bot#{token}/#{file_path}"}
     end
   end
 
