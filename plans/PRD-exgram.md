@@ -11,7 +11,7 @@ Pincer talks to Telegram through [Telegex](https://github.com/telegex/telegex). 
 - the last release is 1.9.0-rc.0 (2024-09-18);
 - the last commit is 2024-11-05 ("Adapt to Bot API 7.11").
 
-The Bot API is at 10.5 today. Everything after 7.11 is missing from Telegex, including Rich Messages (10.1, June 2026). PR #160 had to reach `sendRichMessage` through Telegex's generic caller, and every later API feature would need the same workaround.
+The Bot API is at 10.5 today ([changelog](https://core.telegram.org/bots/api-changelog): 10.1 on 2026-06-11 added Rich Messages; 10.5 on 2026-11-22). Release data: [Telegex on Hex](https://hex.pm/packages/telegex), [ExGram on Hex](https://hex.pm/packages/ex_gram); both checked on 2026-12-05. Everything after 7.11 is missing from Telegex, including Rich Messages (10.1, June 2026). PR #160 had to reach `sendRichMessage` through Telegex's generic caller, and every later API feature would need the same workaround.
 
 [ExGram](https://github.com/rockneurotiko/ex_gram) is generated from the Bot API documentation and keeps up with it. Its 0.72.0 release (2026-11-23) covers Bot API 10.5, and it has commits from the week of this PRD. It has pluggable HTTP adapters, including Req, which Pincer already uses. It also has a test adapter with stub/expect semantics.
 
@@ -53,7 +53,11 @@ Today the port between core and channels works: swapping Telegram for Discord is
     - the module that must `use` a library behaviour, such as `use Nostrum.Consumer` or `use Slack.Bot`.
   - Only those edge modules may mention the library's module names or its OTP app atom.
   - The root application never does.
-  - The fence test reads the declared lists and fails on any other mention, in `lib/`, `config/`, the root `mix.exs` and the packages.
+  - The fence test reads the declared lists and fails on any other mention. It walks:
+    - `lib/**/*.{ex,exs}`, `config/**/*.exs` and the root `mix.exs`, where no vendor library may be named;
+    - `packages/*/lib/**/*.{ex,exs}` and `packages/*/mix.exs`, where a vendor library may be named only in its own package's declared edge modules and `mix.exs`, so `pincer_ports`, `pincer_shared` and every other package are scanned too.
+  - It does not walk `test/` or `scripts/`. Tests may name the library to stub it, and a script that does is a build tool, not runtime.
+  - A mention is the library's top module prefix followed by a dot (`Telegex.`, `ExGram.`, `Nostrum.`, `Slack.`) or its OTP app atom (`:telegex`, `:ex_gram`, `:nostrum`, `:slack_elixir`). Comments and `@moduledoc` count, so a doc that names the library has to live in an edge module too.
 - **D6. Explicit timeouts on the long poll.**
   - The HTTP receive timeout of `getUpdates` is `timeout` (seconds) plus a margin. Other calls have their own bounded timeout.
   - No call may wait forever.
@@ -131,6 +135,12 @@ Today the port between core and channels works: swapping Telegram for Discord is
     - the fence has no Telegram exceptions left;
     - `mix sprint.check` and the isolated `pincer_telegram` package check pass;
     - there is a CHANGELOG entry.
+
+## Rollout and rollback
+
+- Each epic is its own PR and can be reverted on its own.
+- E1 to E3 keep Telegex as a dependency. E1 switches `Telegram.API.Adapter` to ExGram, and `config :pincer, :telegram_api` still selects the adapter. Until E4, rolling back to Telegex means pointing that config back to a kept copy of the old adapter (`Telegram.API.TelegexAdapter`). That needs no revert and no deploy of old code.
+- E4, which removes Telegex, the old adapter and that config path, starts only after E1 to E3 have run in production for a week with no regression in polling, sends, edits, media or menus. After E4 the rollback is a git revert of the E4 PR.
 
 ## Invariants
 
