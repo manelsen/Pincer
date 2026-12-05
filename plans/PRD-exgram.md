@@ -1,0 +1,117 @@
+# PRD: Telegram on ExGram
+
+**Status**: Proposed, 2026-12-05. Waiting for the maintainer's approval.
+**Author**: Agent, at the maintainer's request.
+**Depends on**: nothing. PR #160 (rich messages through Telegex's generic caller) can merge first; epic E3 replaces its workaround.
+
+## Why
+
+Pincer talks to Telegram through [Telegex](https://github.com/telegex/telegex). Telegex has stopped moving:
+
+- the last release is 1.9.0-rc.0 (2024-09-18);
+- the last commit is 2024-11-05 ("Adapt to Bot API 7.11").
+
+The Bot API is at 10.5 today. Everything after 7.11 is missing from Telegex, including Rich Messages (10.1, June 2026). PR #160 had to reach `sendRichMessage` through Telegex's generic caller, and every later API feature would need the same workaround.
+
+[ExGram](https://github.com/rockneurotiko/ex_gram) is generated from the Bot API documentation and keeps up with it. Its 0.72.0 release (2026-11-23) covers Bot API 10.5, and it has commits from the week of this PRD. It has pluggable HTTP adapters, including Req, which Pincer already uses. It also has a test adapter with stub/expect semantics.
+
+## Goal
+
+The Telegram channel uses ExGram as its Bot API client. Telegex leaves the dependency tree. Behaviour seen by a person on Telegram does not change, except where an epic says so.
+
+## Non-goals
+
+- Adopting ExGram's bot framework (`ExGram.Bot`, its dispatcher, DSL and update loop). Pincer keeps its own poller, offset persistence, backoff and session supervision (D1).
+- Webhook mode. Polling stays the only receive path.
+- Any change to other channels.
+
+## Decisions
+
+- **D1. ExGram as a client only.**
+  - Pincer calls the `ExGram.*` API functions behind its existing `Pincer.Channels.Telegram.API` behaviour.
+  - The poller (`telegram/poller.ex`), offset file and session supervision stay as they are.
+  - Reason: they encode Pincer's policies (backoff, `ChannelPolicy` telemetry, offset on disk). ExGram's loop would own them instead.
+- **D2. HTTP through `ExGram.Adapter.Req`.**
+  - Req is already a dependency.
+  - The Telegex Finch caller configuration and its test go away.
+- **D3. Errors are Pincer's.**
+  - The adapter maps `%ExGram.Error{code, message, metadata}` to a Pincer-owned `%Pincer.Channels.Telegram.Error{code, description, retry_after}`.
+  - Transport, session and tests match on Pincer's struct, never on a library struct.
+  - Changing the library again then touches only the adapter.
+- **D4. The token is Pincer config, passed per call.**
+  - No more `Application.put_env(:telegex, :token, ...)`.
+  - The adapter passes `token:` on each call. Media download reads the same Pincer config.
+- **D5. Tests mock Pincer's behaviour.**
+  - Mox on `Telegram.API` stays the main test double.
+  - `ExGram.Adapter.Test` is used only for the adapter's own tests: method name, parameters and error mapping.
+- **D6. Explicit timeouts on the long poll.**
+  - The HTTP receive timeout of `getUpdates` is `timeout` (seconds) plus a margin. Other calls have their own bounded timeout.
+  - No call may wait forever.
+  - This is the lesson from Supernova on 2026-12-04, where a `getUpdates` with an infinite receive timeout left the bot deaf for hours.
+
+## Inventory (what touches Telegex today)
+
+| Place | Use |
+|---|---|
+| `packages/pincer_telegram/lib/pincer/channels/telegram/api.ex` | Behaviour and the real adapter (`Telegex.*` calls) |
+| `telegram/transport.ex` | Matches on `%Telegex.Error{description: ...}` (too long, not modified, parse errors) |
+| `telegram/session.ex` | `Telegex.send_chat_action/2` called directly; `Telegex.Type.InlineKeyboard*` structs |
+| `telegram/menu.ex`, `telegram/commands.ex` | `Telegex.Type.InlineKeyboardMarkup` |
+| `telegram/media.ex`, `lib/pincer/adapters/attachment_fetcher.ex` | Token read from `:telegex` app env for file download |
+| `telegram.ex` | `Application.put_env(:telegex, :token, token)` |
+| `config/config.exs` | `config :telegex, token:, caller_adapter: Finch` |
+| `packages/pincer_telegram/mix.exs` | `{:telegex, "~> 1.8"}` |
+| `lib/pincer/core/ux/channel_interaction_policy.ex` | Doc mentions `Telegex.Type.InlineKeyboardButton` |
+| `scripts/check_packages.exs` | Telegex's Plug dependency |
+| Tests | `telegex_caller_test.exs`, `package_isolation_test.exs`, `core_attachment_transport_test.exs`, `telegram_session_test.exs`, `telegram_submodules_test.exs`, `attachment_fetcher_test.exs` |
+
+## Epics
+
+### E1: ExGram behind the API behaviour
+
+- **E1-01.** Add `ex_gram` with `ExGram.Adapter.Req`. Rewrite `Telegram.API.Adapter` on ExGram with the token per call (D4) and explicit timeouts (D6).
+  - *Accepted when:* adapter tests on `ExGram.Adapter.Test` show the method name and parameters for each behaviour callback. `getUpdates` carries a receive timeout greater than its long-poll timeout.
+- **E1-02.** `%Pincer.Channels.Telegram.Error{}` and the mapping from `%ExGram.Error{}` (D3). Transport and session match on it.
+  - *Accepted when:* the "message is not modified", "message is too long" and "can't parse entities" paths keep their behaviour with the new struct. A 429 carries `retry_after`.
+- **E1-03.** `send_chat_action` joins the behaviour; `session.ex` stops calling the library directly.
+  - *Accepted when:* no `Telegex.` call remains outside the adapter.
+
+### E2: Pincer's own types at the edges
+
+- **E2-01.** Inline keyboards are built by a small Pincer module (plain maps in Bot API shape) instead of `Telegex.Type.*` structs. Session, menu, commands and the policy doc use it.
+  - *Accepted when:* the request bodies for menus, approvals and the model picker are unchanged (same `callback_data`, same layout).
+- **E2-02.** Updates from `getUpdates` are ExGram model structs. `Update.process/1` and the poller's `%{update_id: id}` match keep working; any field that differs is mapped in the adapter.
+  - *Accepted when:* the existing update fixtures (text, photo, voice, document, callback query) produce the same events as before.
+- **E2-03.** The token for file download comes from Pincer config (D4) in `media.ex` and `attachment_fetcher.ex`.
+  - *Accepted when:* no code reads `Application.get_env(:telegex, ...)`.
+
+### E3: Rich messages, natively
+
+- **E3-01.** Replace PR #160's generic-caller calls with ExGram's `send_rich_message` and `edit_message_text` with `rich_message`. The fallback rules of #160 stay:
+  - fall back to HTML only on 400 or 404;
+  - never on "message is not modified";
+  - never on a timeout or network error;
+  - never on 401, 403 or 429.
+  - *Accepted when:* #160's tests pass unchanged against the new adapter.
+
+### E4: Telegex leaves
+
+- **E4-01.** Remove the dependency, `config :telegex`, the Finch caller test and the Plug exception in `check_packages.exs`. Update the architecture tests and docs.
+  - *Accepted when:* `mix deps.tree` has no `telegex`; `mix sprint.check` and the isolated `pincer_telegram` package check pass; there is a CHANGELOG entry.
+
+## Invariants
+
+1. No Bot API call waits without a bound (D6).
+2. Library structs do not cross the adapter boundary: errors and keyboards are Pincer's (D3, E2).
+3. A reply never gets lost to formatting: the rich, then HTML, then plain chain of #160 holds.
+4. Tests use no real network and no real token.
+
+## Risks
+
+- **ExGram model fields may differ from Telegex's** (nested optional fields, `from`, `chat` types). E2-02 runs the existing fixtures to catch this.
+- **Multipart upload (`send_document`)** goes through a different code path in ExGram's Req adapter. It needs one adapter test with a real file body against `ExGram.Adapter.Test`.
+- **ExGram is a 0.x library.** A breaking release is possible. D3 and E2 keep the blast radius inside the adapter.
+
+## Open questions for the maintainer
+
+- Order: merge #160 first, with E3 replacing it later (recommended), or close #160 and wait for E3?
