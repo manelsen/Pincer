@@ -19,7 +19,8 @@ COPY packages ./packages
 
 RUN mix deps.get --only prod && \
     for pkg in packages/*/; do ln -sfn /app/deps "${pkg}deps"; done && \
-    mix deps.compile pincer_ports pincer_shared --force && \
+    mix deps.compile boundary --force && \
+    mix deps.compile pincer_ports pincer_shared && \
     mix deps.compile typed_struct jason plug --force && \
     mix deps.compile telegex --force && \
     mix deps.compile
