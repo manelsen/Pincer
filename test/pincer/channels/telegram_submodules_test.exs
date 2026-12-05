@@ -128,7 +128,10 @@ defmodule Pincer.Channels.TelegramSubmodulesTest do
         assert opts[:parse_mode] == "HTML"
 
         {:error,
-         %Telegex.Error{error_code: 400, description: "Bad Request: can't parse entities"}}
+         %Pincer.Channels.Telegram.Error{
+           code: 400,
+           description: "Bad Request: can't parse entities"
+         }}
       end)
       |> expect(:send_message, fn ^chat_id, "broken", opts ->
         refute Keyword.has_key?(opts, :parse_mode)
@@ -144,10 +147,17 @@ defmodule Pincer.Channels.TelegramSubmodulesTest do
       APIMock
       |> expect(:edit_message_text, fn ^chat_id, 1, "same", _opts ->
         {:error,
-         %Telegex.Error{error_code: 400, description: "Bad Request: message is not modified"}}
+         %Pincer.Channels.Telegram.Error{
+           code: 400,
+           description: "Bad Request: message is not modified"
+         }}
       end)
       |> expect(:edit_message_text, fn ^chat_id, 2, _text, _opts ->
-        {:error, %Telegex.Error{error_code: 400, description: "Bad Request: message is too long"}}
+        {:error,
+         %Pincer.Channels.Telegram.Error{
+           code: 400,
+           description: "Bad Request: message is too long"
+         }}
       end)
       |> expect(:edit_message_text, fn ^chat_id, 2, truncated, opts ->
         assert opts[:parse_mode] == "HTML"

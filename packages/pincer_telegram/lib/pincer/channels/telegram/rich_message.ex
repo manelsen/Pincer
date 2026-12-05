@@ -23,6 +23,8 @@ defmodule Pincer.Channels.Telegram.RichMessage do
 
   @edit_passthrough [:reply_markup, :business_connection_id]
 
+  alias Pincer.Channels.Telegram.Error
+
   @doc """
   Whether a failed rich message should go again through the HTML path.
 
@@ -33,8 +35,8 @@ defmodule Pincer.Channels.Telegram.RichMessage do
   arrived, and resending would duplicate it), nor are 401, 403 or 429.
   """
   @spec fallback?(term()) :: boolean()
-  def fallback?(%Telegex.Error{error_code: 400} = error), do: not not_modified?(error)
-  def fallback?(%Telegex.Error{error_code: 404}), do: true
+  def fallback?(%Error{code: 400} = error), do: not not_modified?(error)
+  def fallback?(%Error{code: 404}), do: true
   def fallback?(_error), do: false
 
   @doc """
@@ -43,7 +45,7 @@ defmodule Pincer.Channels.Telegram.RichMessage do
   counts as delivered.
   """
   @spec not_modified?(term()) :: boolean()
-  def not_modified?(%Telegex.Error{error_code: 400, description: description})
+  def not_modified?(%Error{code: 400, description: description})
       when is_binary(description),
       do: String.contains?(description, "message is not modified")
 

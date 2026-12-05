@@ -70,7 +70,9 @@ defmodule Pincer.Channels.Telegram.SessionTest do
     |> expect(:send_message, fn ^chat_id, text, opts ->
       assert text == large_body
       assert opts[:parse_mode] == "HTML"
-      {:error, %Telegex.Error{error_code: 400, description: "Bad Request: message is too long"}}
+
+      {:error,
+       %Pincer.Channels.Telegram.Error{code: 400, description: "Bad Request: message is too long"}}
     end)
     |> expect(:send_message, fn ^chat_id, text, opts ->
       assert text == String.duplicate("a", 4000)

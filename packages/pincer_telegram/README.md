@@ -21,6 +21,7 @@ packages/pincer_telegram/
       telegram/
         api.ex                                    # Pincer.Channels.Telegram.API & API.Adapter (ExGram)
         api/telegex_adapter.ex                    # API.TelegexAdapter: rollback para Telegex até E4
+        error.ex                                  # Pincer.Channels.Telegram.Error (erro da Bot API, do Pincer)
         renderer.ex                               # Pincer.Channels.Telegram.Renderer (Markdown → HTML)
         response_envelope.ex                      # Pincer.Channels.Telegram.ResponseEnvelope (HTML footer + reasoning)
         session.ex                                # Pincer.Channels.Telegram.Session (GenServer por chat_id)

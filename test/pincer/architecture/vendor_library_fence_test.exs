@@ -73,12 +73,8 @@ defmodule Pincer.Architecture.VendorLibraryFenceTest do
      "E2-03: download token from Pincer config"},
     {"packages/pincer_telegram/lib/pincer/channels/telegram/menu.ex", :telegram,
      "E2-01: Pincer-owned inline keyboards"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/rich_message.ex", :telegram,
-     "E1-02: Pincer-owned Telegram.Error"},
     {"packages/pincer_telegram/lib/pincer/channels/telegram/session.ex", :telegram,
-     "E1-03: send_chat_action joins the behaviour; E2-01: Pincer-owned inline keyboards"},
-    {"packages/pincer_telegram/lib/pincer/channels/telegram/transport.ex", :telegram,
-     "E1-02: Pincer-owned Telegram.Error"}
+     "E1-03: send_chat_action joins the behaviour; E2-01: Pincer-owned inline keyboards"}
   ]
 
   @scanned_globs [

@@ -10,44 +10,62 @@ defmodule Pincer.Channels.Telegram.API.TelegexAdapter do
   """
   @behaviour Pincer.Channels.Telegram.API
 
+  alias Pincer.Channels.Telegram.Error
   alias Pincer.Channels.Telegram.RichMessage
 
   @impl true
-  def delete_webhook(), do: Telegex.delete_webhook()
+  def delete_webhook(), do: pincer(Telegex.delete_webhook())
 
   @impl true
-  def get_updates(opts), do: Telegex.get_updates(opts)
+  def get_updates(opts), do: pincer(Telegex.get_updates(opts))
 
   @impl true
-  def get_file(file_id), do: Telegex.get_file(file_id)
+  def get_file(file_id), do: pincer(Telegex.get_file(file_id))
 
   @impl true
-  def send_message(chat_id, text, opts), do: Telegex.send_message(chat_id, text, opts)
+  def send_message(chat_id, text, opts), do: pincer(Telegex.send_message(chat_id, text, opts))
 
   @impl true
   def send_document(chat_id, document, opts),
-    do: Telegex.send_document(chat_id, document, opts)
+    do: pincer(Telegex.send_document(chat_id, document, opts))
 
   @impl true
   def edit_message_text(chat_id, message_id, text, opts) do
-    Telegex.edit_message_text(text, Keyword.merge(opts, chat_id: chat_id, message_id: message_id))
+    text
+    |> Telegex.edit_message_text(Keyword.merge(opts, chat_id: chat_id, message_id: message_id))
+    |> pincer()
   end
 
   # Telegex 1.8 predates Bot API 10.1, so rich messages go through its
   # generic caller, which keeps its HTTP client and error structs.
   @impl true
   def send_rich_message(chat_id, markdown, opts) do
-    Telegex.Caller.call("sendRichMessage", RichMessage.send_params(chat_id, markdown, opts))
+    "sendRichMessage"
+    |> Telegex.Caller.call(RichMessage.send_params(chat_id, markdown, opts))
+    |> pincer()
   end
 
   @impl true
   def edit_message_rich(chat_id, message_id, markdown, opts) do
-    Telegex.Caller.call(
-      "editMessageText",
-      RichMessage.edit_params(chat_id, message_id, markdown, opts)
-    )
+    "editMessageText"
+    |> Telegex.Caller.call(RichMessage.edit_params(chat_id, message_id, markdown, opts))
+    |> pincer()
   end
 
   @impl true
-  def set_my_commands(commands, opts \\ []), do: Telegex.set_my_commands(commands, opts)
+  def set_my_commands(commands, opts \\ []),
+    do: pincer(Telegex.set_my_commands(commands, opts))
+
+  # D3: no Telegex struct leaves the adapter. Telegex 1.8 does not parse the response
+  # parameters, so a 429's retry_after comes from its description.
+  defp pincer({:error, %Telegex.Error{error_code: code, description: description}}),
+    do: {:error, Error.api(code, description)}
+
+  defp pincer({:error, %Telegex.RequestError{reason: reason}}),
+    do: {:error, Error.network(reason_text(reason))}
+
+  defp pincer(result), do: result
+
+  defp reason_text(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp reason_text(reason), do: inspect(reason)
 end

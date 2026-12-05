@@ -9,7 +9,8 @@ defmodule Pincer.Channels.Telegram.API do
       config :pincer, :telegram_api, Pincer.Channels.Telegram.API.TelegexAdapter
 
   The bot token is Pincer config (`put_token/1`), and the ExGram adapter passes it on
-  each call (D4).
+  each call (D4). A failed call returns `{:error, %Pincer.Channels.Telegram.Error{}}`,
+  never a library struct (D3).
   """
   @callback delete_webhook() :: {:ok, boolean()} | {:error, any()}
   @callback get_updates(opts :: keyword()) :: {:ok, [map()]} | {:error, any()}
@@ -89,6 +90,7 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
   @behaviour Pincer.Channels.Telegram.API
 
   alias Pincer.Channels.Telegram.API
+  alias Pincer.Channels.Telegram.Error
   alias Pincer.Channels.Telegram.RichMessage
 
   @connect_timeout 10_000
@@ -159,10 +161,10 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
   defp request(receive_timeout, call) do
     case API.token() do
       nil ->
-        {:error, :missing_token}
+        {:error, Error.client("no Telegram bot token configured")}
 
       token ->
-        call.(
+        [
           token: token,
           adapter: http_adapter(),
           check_params: false,
@@ -171,9 +173,39 @@ defmodule Pincer.Channels.Telegram.API.Adapter do
             pool_timeout: @pool_timeout,
             receive_timeout: receive_timeout
           ]
-        )
+        ]
+        |> call.()
+        |> to_pincer_error()
     end
   end
+
+  # D3: no ExGram struct leaves the adapter.
+  defp to_pincer_error({:error, %ExGram.Error{} = error}), do: {:error, pincer_error(error)}
+  defp to_pincer_error(result), do: result
+
+  # Telegram answered and refused the request.
+  defp pincer_error(%ExGram.Error{code: code, message: message, metadata: metadata})
+       when is_integer(code),
+       do: Error.api(code, message, retry_after(metadata))
+
+  # The request failed on the way or back (ExGram.Adapter.Req puts the exception, such
+  # as a `Req.TransportError`, in `code`; or the answer was not a Bot API response).
+  defp pincer_error(%ExGram.Error{code: exception}) when is_exception(exception),
+    do: Error.network(Exception.message(exception))
+
+  defp pincer_error(%ExGram.Error{code: code, message: message}) when not is_nil(code),
+    do: Error.network(text(message))
+
+  # ExGram refused it before sending.
+  defp pincer_error(%ExGram.Error{message: message}), do: Error.client(text(message))
+
+  defp retry_after(%{parameters: parameters}), do: retry_after(parameters)
+  defp retry_after([parameters | _]), do: retry_after(parameters)
+  defp retry_after(%{retry_after: seconds}) when is_integer(seconds), do: seconds
+  defp retry_after(_), do: nil
+
+  defp text(message) when is_binary(message), do: message
+  defp text(message), do: inspect(message)
 
   defp http_adapter, do: Application.get_env(:pincer, :telegram_http_adapter, ExGram.Adapter.Req)
 

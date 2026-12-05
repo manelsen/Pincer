@@ -18,6 +18,7 @@ defmodule Pincer.Channels.Telegram.APIAdapterTest do
 
   alias Pincer.Channels.Telegram.API
   alias Pincer.Channels.Telegram.API.Adapter
+  alias Pincer.Channels.Telegram.Error
   alias Pincer.Channels.Telegram.RecordingExGramAdapter
 
   @token "123456:TEST-TOKEN"
@@ -225,6 +226,70 @@ defmodule Pincer.Channels.Telegram.APIAdapterTest do
       assert_received {:body, :set_my_commands, body}
       assert body == %{commands: commands}
       "setMyCommands" |> assert_http() |> assert_bounded()
+    end
+  end
+
+  describe "errors become Pincer's Telegram.Error (D3)" do
+    test "an API error keeps its code and description" do
+      ExGram.Adapter.Test.stub_error(:send_message, %ExGram.Error{
+        code: 400,
+        message: "Bad Request: message is too long",
+        metadata: %{parameters: []}
+      })
+
+      assert {:error,
+              %Error{
+                code: 400,
+                description: "Bad Request: message is too long",
+                retry_after: nil
+              }} =
+               Adapter.send_message(42, "oi", [])
+    end
+
+    test "a 429 carries retry_after from the response parameters" do
+      ExGram.Adapter.Test.stub_error(:edit_message_text, %ExGram.Error{
+        code: 429,
+        message: "Too Many Requests: retry after 7",
+        metadata: %{parameters: %{retry_after: 7}}
+      })
+
+      assert {:error, %Error{code: 429, retry_after: 7}} =
+               Adapter.edit_message_text(42, 9, "novo", [])
+    end
+
+    test "a 429 without parameters reads retry_after from the description" do
+      ExGram.Adapter.Test.stub_error(:send_rich_message, %ExGram.Error{
+        code: 429,
+        message: "Too Many Requests: retry after 12",
+        metadata: %{parameters: []}
+      })
+
+      assert {:error, %Error{code: 429, retry_after: 12}} =
+               Adapter.send_rich_message(42, @markdown, [])
+    end
+
+    test "a transport failure is a network error, never a Telegram refusal" do
+      ExGram.Adapter.Test.stub_error(:get_updates, %ExGram.Error{
+        code: %Req.TransportError{reason: :timeout},
+        message: "Request failed with exception: timeout"
+      })
+
+      assert {:error, %Error{code: :network, description: "timeout", retry_after: nil}} =
+               Adapter.get_updates(offset: 1, timeout: 5)
+    end
+
+    test "a failure inside the client is a client error" do
+      ExGram.Adapter.Test.stub_error(:get_file, %ExGram.Error{message: "something local"})
+
+      assert {:error, %Error{code: :client, description: "something local"}} =
+               Adapter.get_file("abc")
+    end
+
+    test "a missing token is a client error and sends nothing" do
+      Application.delete_env(:pincer, :telegram_token)
+
+      assert {:error, %Error{code: :client}} = Adapter.delete_webhook()
+      refute_received {:http_request, _, _}
     end
   end
 end
