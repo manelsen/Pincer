@@ -8,6 +8,7 @@ defmodule Pincer.Core.Executor.Ctx do
   alias Pincer.Core.AgentPaths
   alias Pincer.Core.Executor.Attachments
   alias Pincer.Core.Executor.Trace
+  alias PincerPorts.Structs.Usage
 
   @default_max_recursion_depth 100
   @known_channels ~w(cli discord dingtalk feishu line slack telegram webhook whatsapp)
@@ -37,6 +38,7 @@ defmodule Pincer.Core.Executor.Ctx do
     :model_override,
     :trace,
     :context_strategy,
+    usage: nil,
     consecutive_errors: 0,
     long_term_memory: "",
     opts: []
@@ -53,6 +55,7 @@ defmodule Pincer.Core.Executor.Ctx do
           model_override: model_override() | nil,
           trace: Trace.t() | nil,
           context_strategy: atom() | nil,
+          usage: Usage.t() | nil,
           consecutive_errors: non_neg_integer(),
           long_term_memory: String.t(),
           opts: keyword()
@@ -249,4 +252,18 @@ defmodule Pincer.Core.Executor.Ctx do
 
   def record_tool_outcome(%__MODULE__{} = ctx, :error),
     do: %{ctx | consecutive_errors: ctx.consecutive_errors + 1}
+
+  @doc """
+  Accumulates normalized token usage across executor depths within a turn.
+  """
+  @spec record_usage(t(), term()) :: t()
+  def record_usage(%__MODULE__{} = ctx, nil), do: ctx
+
+  def record_usage(%__MODULE__{usage: nil} = ctx, raw_usage) do
+    %{ctx | usage: Usage.normalize(raw_usage)}
+  end
+
+  def record_usage(%__MODULE__{usage: current} = ctx, raw_usage) do
+    %{ctx | usage: Usage.add(current, Usage.normalize(raw_usage))}
+  end
 end

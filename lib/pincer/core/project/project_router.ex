@@ -232,9 +232,7 @@ defmodule Pincer.Core.Project.ProjectRouter do
           end
 
         status = if state.status == :working, do: "working", else: "idle"
-
-        %Usage{prompt_tokens: in_t, completion_tokens: out_t} =
-          Usage.normalize(state.token_usage_total)
+        usage_line = format_usage_line(state.token_usage_total)
 
         thinking = state.thinking_level || "off"
         reasoning = if state.reasoning_visible, do: "visible", else: "hidden"
@@ -243,7 +241,7 @@ defmodule Pincer.Core.Project.ProjectRouter do
          """
          Session: #{session_id}
          Model: #{active_provider}/#{active_model}
-         Tokens this session: #{in_t} in · #{out_t} out
+         #{usage_line}
          Thinking: #{thinking} | Reasoning: #{reasoning}
          Status: #{status}
          """}
@@ -251,6 +249,25 @@ defmodule Pincer.Core.Project.ProjectRouter do
       _ ->
         {:error, "Could not retrieve session status."}
     end
+  end
+
+  @doc """
+  Formats the session token usage line for `/status`, appending prefix cache hit
+  metrics when `cache_read_tokens > 0`.
+  """
+  @spec format_usage_line(Usage.t() | map() | nil) :: String.t()
+  def format_usage_line(raw_usage) do
+    usage = Usage.normalize(raw_usage)
+    %Usage{prompt_tokens: in_t, completion_tokens: out_t, cache_read_tokens: cache_r} = usage
+
+    cache_suffix =
+      if cache_r > 0 do
+        " · cache #{Usage.cache_hit_percent(usage)}% (#{cache_r} read)"
+      else
+        ""
+      end
+
+    "Tokens this session: #{in_t} in · #{out_t} out#{cache_suffix}"
   end
 
   defp format_projects(session_id) do

@@ -85,4 +85,34 @@ defmodule Pincer.Core.Session.PreferencesTest do
              total_tokens: 5
            }
   end
+
+  test "persists and reloads cache_read_tokens and cache_creation_tokens", %{
+    workspace: workspace
+  } do
+    prefs = %{
+      model_override: nil,
+      thinking_level: nil,
+      reasoning_visible: false,
+      usage_display: "off",
+      token_usage_total: %Usage{
+        prompt_tokens: 1_000,
+        completion_tokens: 100,
+        total_tokens: 1_100,
+        cache_read_tokens: 850,
+        cache_creation_tokens: 50
+      }
+    }
+
+    assert :ok = Preferences.save(workspace, prefs)
+
+    loaded = Preferences.load(workspace)
+
+    assert loaded.token_usage_total == %Usage{
+             prompt_tokens: 1_000,
+             completion_tokens: 100,
+             total_tokens: 1_100,
+             cache_read_tokens: 850,
+             cache_creation_tokens: 50
+           }
+  end
 end

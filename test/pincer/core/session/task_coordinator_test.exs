@@ -180,7 +180,12 @@ defmodule Pincer.Core.Session.TaskCoordinatorTest do
       assert_received {:kernel_activity, "agent-tc-1", :idle}
 
       assert_received {:telemetry_turn_stop, "sess-tc-1", 1000,
-                       %{prompt_tokens: 5, completion_tokens: 7}}
+                       %{
+                         prompt_tokens: 5,
+                         completion_tokens: 7,
+                         cache_read_tokens: 0,
+                         cache_creation_tokens: 0
+                       }}
 
       assert_received {:prefs_saved, "sess-tc-1", _}
     end

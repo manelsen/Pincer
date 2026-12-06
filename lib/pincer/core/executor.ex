@@ -52,6 +52,12 @@ defmodule Pincer.Core.Executor do
       {:ok, final_history, final_content, usage, final_ctx} ->
         normalized_usage = Usage.normalize_optional(usage)
 
+        if normalized_usage do
+          Logger.info(
+            "[EXECUTOR] Turn usage: in=#{normalized_usage.prompt_tokens} out=#{normalized_usage.completion_tokens} cache_read=#{normalized_usage.cache_read_tokens} cache_create=#{normalized_usage.cache_creation_tokens} cache_hit=#{Usage.cache_hit_percent(normalized_usage)}%"
+          )
+        end
+
         final_ctx =
           Ctx.record_trace(final_ctx, :checkpoint, "turn_finished", %{
             final_history_size: length(final_history),
@@ -349,6 +355,7 @@ defmodule Pincer.Core.Executor do
         usage,
         opts \\ []
       ) do
+    ctx = Ctx.record_usage(ctx, usage)
     content = assistant_msg["content"]
     Logger.debug("[EXECUTOR] RAW LLM CONTENT: #{inspect(content)}")
 
@@ -417,7 +424,7 @@ defmodule Pincer.Core.Executor do
           tool_messages,
           depth,
           ctx,
-          usage,
+          ctx.usage,
           opts
         )
 
