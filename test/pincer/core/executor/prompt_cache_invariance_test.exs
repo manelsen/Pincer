@@ -304,7 +304,7 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
     assert prefix_diverges_at(depth1_msgs, turn2_msgs) == :identical
   end
 
-  test "history > 15 messages and 30k-char tool output currently slide/drop prefix (known gap #174 E2)",
+  test "history > 15 messages and 30k-char tool output preserve append-only prefix below high watermark (E2-02)",
        %{workspace: workspace} do
     system_prompt =
       PromptAssembly.build_system_prompt(workspace_path: workspace, root_agent_id: "cache_e2")
@@ -327,22 +327,86 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
             ]
       end
 
+    prepared_before = PromptAssembly.prepare(msgs, nil, base_opts)
+
     with_big_tool =
-      msgs ++
+      prepared_before ++
         [
           %{"role" => "tool", "content" => String.duplicate("w", 30_015)},
           %{"role" => "assistant", "content" => "summary of wikipedia"},
           %{"role" => "user", "content" => "follow up"}
         ]
 
-    prepared_before = PromptAssembly.prepare(msgs, nil, base_opts)
     prepared_after = PromptAssembly.prepare(with_big_tool, nil, base_opts)
 
-    # Known gap (#174 E2-01/E2-02): Enum.take(-15) slides messages[1] out of the window,
-    # invalidating the entire history prefix on every turn past 15 messages.
-    # Flip to append-only epoch invariance + watermark compaction in E2.
-    assert prefix_diverges_at(prepared_before, prepared_after) == {:diverged, 1}
-    assert length(prepared_after) < length(with_big_tool)
+    assert prefix_diverges_at(prepared_before, prepared_after) == :identical
+    assert length(prepared_after) == length(with_big_tool)
+  end
+
+  defmodule SmallWindowLLM do
+    def provider_config(_provider), do: %{context_window: 6_000}
+
+    def stream_completion(messages, opts) do
+      if pid = Process.get(:prompt_cache_recorder) do
+        send(pid, {:llm_request, messages, Keyword.get(opts, :tools, [])})
+      end
+
+      {:ok, [%{"choices" => [%{"delta" => %{"content" => "ok"}}]}]}
+    end
+
+    def chat_completion(messages, opts), do: stream_completion(messages, opts)
+  end
+
+  test "multi-turn Executor compacts once on high watermark and stays prefix-identical on the next turn (E2-02)",
+       %{workspace: workspace} do
+    Process.put(:prompt_cache_recorder, self())
+
+    system_prompt =
+      PromptAssembly.build_system_prompt(workspace_path: workspace, root_agent_id: "cache_epoch")
+
+    filler = String.duplicate("token ", 500)
+
+    # Seed history near 6_000 * 0.65 = 3_900 tokens so Turn 1 crosses high watermark
+    history1 =
+      [%{"role" => "system", "content" => system_prompt}] ++
+        Enum.flat_map(1..4, fn i ->
+          [
+            %{"role" => "user", "content" => "old-#{i} #{filler}"},
+            %{"role" => "assistant", "content" => "reply-#{i} #{filler}"}
+          ]
+        end) ++
+        [%{"role" => "user", "content" => "turn 1 trigger"}]
+
+    assert {:ok, after_turn1, "ok", _usage} =
+             Executor.run(self(), "cache_inv_epoch", history1,
+               workspace_path: workspace,
+               llm_client: SmallWindowLLM,
+               context_window: 6_000,
+               tool_registry: RecordingToolRegistry,
+               storage: EmptyStorage,
+               notify?: false
+             )
+
+    assert_receive {:llm_request, turn1_msgs, _}
+    # Compaction happened on Turn 1 and was persisted into returned logical history
+    assert length(turn1_msgs) < length(history1)
+    assert length(after_turn1) == length(turn1_msgs) + 1
+
+    # Turn 2 appends a short message and must be strictly prefix-identical to Turn 1
+    history2 = after_turn1 ++ [%{"role" => "user", "content" => "turn 2 short follow up"}]
+
+    assert {:ok, _after_turn2, "ok", _usage} =
+             Executor.run(self(), "cache_inv_epoch", history2,
+               workspace_path: workspace,
+               llm_client: SmallWindowLLM,
+               context_window: 6_000,
+               tool_registry: RecordingToolRegistry,
+               storage: EmptyStorage,
+               notify?: false
+             )
+
+    assert_receive {:llm_request, turn2_msgs, _}
+    assert prefix_diverges_at(turn1_msgs, turn2_msgs) == :identical
   end
 
   test "Session.Server refreshes messages[0] once bootstrap completes and keeps it stable thereafter (E1-04)" do

@@ -823,7 +823,7 @@ defmodule Pincer.Core.ExecutorStreamingTest do
     assert response =~ "user/pincer: lib/foo.ex"
   end
 
-  test "executor keeps roughly 45 percent of provider context for recent history" do
+  test "executor compacts history to low watermark when crossing high watermark" do
     payload = String.duplicate("token ", 480)
     assert Tokenizer.estimate(payload) >= 700
     old_llm_adapter = Application.get_env(:pincer, :llm_adapter)
@@ -856,8 +856,10 @@ defmodule Pincer.Core.ExecutorStreamingTest do
       |> Enum.map(&Map.get(&1, "content", ""))
       |> Enum.filter(&String.contains?(&1, "msg-"))
 
-    assert length(retained_messages) >= 5
-    assert Enum.at(retained_messages, 0) =~ "msg-5"
+    # context_window=10_000 -> high=6_500, low=3_000: 10 msgs (~7.2k tokens) compact to <= low
+    assert length(retained_messages) >= 2
+    assert length(retained_messages) < 10
+    refute Enum.any?(retained_messages, &(&1 =~ "msg-1 "))
     assert Enum.at(retained_messages, -1) =~ "msg-10"
 
     assert_receive {:executor_finished, _history, "ok", _usage}, 2000

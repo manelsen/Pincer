@@ -60,4 +60,101 @@ defmodule Pincer.Core.Executor.EpochCompactionPolicyTest do
       end
     end
   end
+
+  describe "apply/2" do
+    test "returns {:unchanged, history} below high watermark even with > 15 messages and old tool outputs" do
+      system = %{"role" => "system", "content" => "You are a helpful assistant."}
+
+      turns =
+        for i <- 1..10, reduce: [] do
+          acc ->
+            acc ++
+              [
+                %{"role" => "user", "content" => "user #{i}"},
+                %{"role" => "tool", "content" => String.duplicate("x", 1_500)},
+                %{"role" => "assistant", "content" => "assistant #{i}"}
+              ]
+        end
+
+      history = [system | turns]
+      assert length(history) > 15
+
+      assert {:unchanged, ^history} =
+               EpochCompactionPolicy.apply(history, context_window: 128_000)
+    end
+
+    test "compacts to <= low watermark when crossing high watermark, pruning old tools and stripping old <turn_context>" do
+      system = %{"role" => "system", "content" => "You are a helpful assistant."}
+      filler = String.duplicate("word ", 1_200)
+
+      history = [
+        system,
+        %{
+          "role" => "user",
+          "content" =>
+            "<turn_context>\nCURRENT TIME: 2026-12-06 10:00Z\n</turn_context>\n\nold 1 #{filler}"
+        },
+        %{"role" => "tool", "content" => String.duplicate("t", 8_000)},
+        %{"role" => "assistant", "content" => "reply 1 #{filler}"},
+        %{
+          "role" => "user",
+          "content" =>
+            "<turn_context>\nCURRENT TIME: 2026-12-06 10:01Z\n</turn_context>\n\nold 2 #{filler}"
+        },
+        %{"role" => "assistant", "content" => "reply 2 #{filler}"},
+        %{
+          "role" => "user",
+          "content" =>
+            "<turn_context>\nCURRENT TIME: 2026-12-06 10:02Z\n</turn_context>\n\nlatest question"
+        }
+      ]
+
+      assert {:compacted, compacted} =
+               EpochCompactionPolicy.apply(history, context_window: 10_000)
+
+      assert hd(compacted) == system
+      assert List.last(compacted)["content"] =~ "latest question"
+      assert List.last(compacted)["content"] =~ "<turn_context>"
+
+      older_users =
+        compacted
+        |> Enum.drop(1)
+        |> Enum.drop(-1)
+        |> Enum.filter(&(&1["role"] == "user"))
+
+      for msg <- older_users do
+        refute String.contains?(msg["content"], "<turn_context>")
+      end
+
+      # Subsequent turn after compaction stays unchanged
+      next_history =
+        compacted ++
+          [
+            %{"role" => "assistant", "content" => "short reply"},
+            %{"role" => "user", "content" => "next short question"}
+          ]
+
+      assert {:unchanged, ^next_history} =
+               EpochCompactionPolicy.apply(next_history, context_window: 10_000)
+    end
+
+    test "forces compaction when safe_limit_scale < 1.0" do
+      system = %{"role" => "system", "content" => "You are a bot."}
+      filler = String.duplicate("alpha ", 300)
+
+      history =
+        [system] ++
+          Enum.map(1..6, fn i -> %{"role" => "user", "content" => "m#{i} #{filler}"} end)
+
+      assert {:compacted, compacted} =
+               EpochCompactionPolicy.apply(history,
+                 context_window: 10_000,
+                 safe_limit_scale: 0.15
+               )
+
+      assert hd(compacted) == system
+      assert length(compacted) < length(history)
+      assert List.last(compacted)["content"] =~ "m6"
+    end
+  end
 end
