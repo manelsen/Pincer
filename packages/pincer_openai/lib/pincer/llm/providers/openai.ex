@@ -93,10 +93,14 @@ defmodule Pincer.LLM.Providers.OpenAI do
   def normalize_config(config) do
     config = super(config)
     api_key = config[:api_key] || System.get_env("OPENAI_API_KEY") || ""
-    Map.put(config, :api_key, api_key)
+
+    config
+    |> Map.put(:api_key, api_key)
+    |> Map.put_new(:prompt_cache_key, true)
   end
 
-  defp build_stream_body(messages, model, tools, config) do
+  @doc false
+  def build_stream_body(messages, model, tools, config) do
     body = %{
       model: model,
       messages: messages,
@@ -106,11 +110,14 @@ defmodule Pincer.LLM.Providers.OpenAI do
 
     body = if Enum.empty?(tools), do: body, else: Map.put(body, :tools, tools)
 
-    if is_number(config[:temperature]) do
-      Map.put(body, :temperature, config[:temperature])
-    else
-      body
-    end
+    body =
+      if is_number(config[:temperature]) do
+        Map.put(body, :temperature, config[:temperature])
+      else
+        body
+      end
+
+    Pincer.LLM.Providers.OpenAICompat.maybe_put_prompt_cache_key(body, config)
   end
 
   defp collect_sse_stream(response) do

@@ -103,11 +103,17 @@ defmodule Pincer.LLM.Failover do
           registry: registry
         )
 
+      provider_config =
+        case Keyword.get(opts, :session_id) do
+          sid when is_binary(sid) and sid != "" -> Map.put_new(auth.config, :session_id, sid)
+          _ -> auth.config
+        end
+
       request = %{
         adapter: config[:adapter],
         messages: messages,
         model: model,
-        config: auth.config,
+        config: provider_config,
         tools: Keyword.get(opts, :tools, []),
         failover_state: failover_state,
         auth_context: %{provider_id: provider, profile: auth.profile}
