@@ -46,86 +46,107 @@ config :pincer, :llm_providers, %{
     adapter: Pincer.LLM.Providers.Google,
     env_key: "GOOGLE_API_KEY",
     default_model: "gemini-3.8-flash",
+    context_window: 1_000_000,
     # Gemini suporta leitura nativa de PDFs e imagens via inlineData.
     supports_files: true
   },
   "openrouter" => %{
     adapter: Pincer.LLM.Providers.OpenRouter,
     env_key: "OPENROUTER_API_KEY",
-    default_model: "openrouter/free"
+    default_model: "openrouter/free",
+    context_window: 128_000
   },
   "anthropic" => %{
     adapter: Pincer.LLM.Providers.Anthropic,
     env_key: "ANTHROPIC_API_KEY",
-    default_model: "claude-sonnet-5-5"
+    default_model: "claude-sonnet-5-5",
+    context_window: 200_000
   },
   "openai" => %{
     adapter: Pincer.LLM.Providers.OpenAI,
     env_key: "OPENAI_API_KEY",
-    default_model: "gpt-6.2-sol"
+    default_model: "gpt-6.2-sol",
+    context_window: 128_000
   },
   "opencode_zen" => %{
     adapter: Pincer.LLM.Providers.OpencodeZen,
     env_key: "OPENCODE_ZEN_API_KEY",
-    default_model: "kimi-k2.5-free"
+    default_model: "kimi-k2.5-free",
+    context_window: 128_000
   },
   "z_ai" => %{
     adapter: Pincer.LLM.Providers.Zhipu,
     env_key: "Z_AI_API_KEY",
-    default_model: "glm-5.3"
+    default_model: "glm-5.3",
+    context_window: 128_000
   },
   "z_ai_coding" => %{
     adapter: Pincer.LLM.Providers.Zhipu,
     base_url: "https://api.z.ai/api/coding/paas/v4/chat/completions",
     env_key: "Z_AI_CODING_API_KEY",
-    default_model: "glm-5.4"
+    default_model: "glm-5.4",
+    context_window: 128_000
   },
   "moonshot" => %{
     adapter: Pincer.LLM.Providers.Moonshot,
     env_key: "MOONSHOT_API_KEY",
-    default_model: "kimi-k3"
+    default_model: "kimi-k3",
+    context_window: 128_000
   },
   "moonshot_coding" => %{
     adapter: Pincer.LLM.Providers.Moonshot,
     env_key: "MOONSHOT_CODING_API_KEY",
-    default_model: "k3.1-pro"
+    default_model: "k3.1-pro",
+    context_window: 128_000
   },
   "groq" => %{
     adapter: Pincer.LLM.Providers.Groq,
     env_key: "GROQ_API_KEY",
-    default_model: "openai/gpt-oss-120b"
+    default_model: "openai/gpt-oss-120b",
+    context_window: 128_000
   },
   "groq_whisper" => %{
     adapter: Pincer.LLM.Providers.GroqWhisper,
     env_key: "GROQ_API_KEY",
-    default_model: "whisper-large-v3-turbo"
+    default_model: "whisper-large-v3-turbo",
+    context_window: 128_000
   },
   "minimax" => %{
     adapter: Pincer.LLM.Providers.MiniMax,
     env_key: "MINIMAX_API_KEY",
-    default_model: "MiniMax-M3.1-Flash"
+    default_model: "MiniMax-M3.1-Flash",
+    context_window: 128_000
   },
   "deepseek" => %{
     adapter: Pincer.LLM.Providers.DeepSeek,
     env_key: "DEEPSEEK_API_KEY",
-    default_model: "deepseek-v4-flash"
+    default_model: "deepseek-v4-flash",
+    context_window: 128_000
   },
   "qwen" => %{
     adapter: Pincer.LLM.Providers.Qwen,
     env_key: "DASHSCOPE_API_KEY",
-    default_model: "qwen3.6-plus"
+    default_model: "qwen3.6-plus",
+    context_window: 128_000
   },
   "mistral" => %{
     adapter: Pincer.LLM.Providers.Mistral,
     env_key: "MISTRAL_API_KEY",
-    default_model: "mistral-large-4"
+    default_model: "mistral-large-4",
+    context_window: 128_000
   },
   "ollama" => %{
     adapter: Pincer.LLM.Providers.Ollama,
     env_key: nil,
-    default_model: "qwen3.5:9b"
+    default_model: "qwen3.5:9b",
+    context_window: 32_000
   }
 }
+
+config :pincer, :prompt_cache_epoch,
+  max_epoch_tokens: 64_000,
+  high_watermark_ratio: 0.65,
+  low_watermark_ratio: 0.30
 
 # Runtime default is overridden by config.yaml's llm.provider at startup (see Pincer.Infra.Config.load/0)
 config :pincer, :default_llm_provider, "openrouter"

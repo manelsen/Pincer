@@ -8,6 +8,7 @@ defmodule Pincer.Core.Executor.PromptAssembly do
 
   require Logger
   alias Pincer.Core.AgentPaths
+  alias Pincer.Core.Executor.EpochCompactionPolicy
   alias Pincer.Core.Memory.CuratedMemory
   alias Pincer.Core.Memory.MemoryRecall
   alias Pincer.Core.Executor.Pruner
@@ -125,31 +126,68 @@ defmodule Pincer.Core.Executor.PromptAssembly do
   @doc """
   Prunes and augments prompt history before the executor sends it to the model.
 
-  The returned history preserves the latest relevant conversation plus injected
-  system context such as temporal context, narrative memory, recent learnings,
-  and memory recall hints.
+  Delegates to `prepare_epoch/3` and returns only the prepared message list.
   """
   @spec prepare([map()], map() | nil, keyword()) :: [map()]
   def prepare(history, model_override, opts \\ []) do
+    {_status, prepared} = prepare_epoch(history, model_override, opts)
+    prepared
+  end
+
+  @doc """
+  Prepares prompt history using cache-friendly epoch compaction.
+
+  Returns `{:unchanged, prepared}` when history stayed within the current epoch's
+  high watermark (preserving the append-only KV prefix), or `{:compacted, prepared}`
+  when an epoch compaction reduced history to the low watermark.
+  """
+  @spec prepare_epoch([map()], map() | nil, keyword()) :: {:unchanged | :compacted, [map()]}
+  def prepare_epoch(history, model_override, opts \\ []) do
     long_term_memory = Keyword.get(opts, :long_term_memory, "")
     current_time = Keyword.get(opts, :current_time, DateTime.utc_now() |> DateTime.to_string())
     llm_client = Keyword.get(opts, :llm_client, Pincer.Ports.LLM)
     active_provider = get_active_provider(model_override)
 
-    sweet_spot_limit =
-      case llm_client.provider_config(active_provider) do
-        %{context_window: cw} when is_integer(cw) -> max(1000, trunc(cw * 0.45))
-        _ -> 8_000
+    context_window =
+      case Keyword.get(opts, :context_window) do
+        cw when is_integer(cw) and cw > 0 ->
+          cw
+
+        _ ->
+          provider_cfg = safe_provider_config(llm_client, active_provider)
+          EpochCompactionPolicy.resolve_context_window(provider_cfg)
       end
 
     safe_limit_scale = Keyword.get(opts, :safe_limit_scale, 1.0)
-    adjusted_limit = max(1000, trunc(sweet_spot_limit * safe_limit_scale))
     context_strategy = Keyword.get(opts, :context_strategy)
 
-    history
-    |> Pruner.prune()
-    |> prune_history(adjusted_limit, context_strategy: context_strategy, llm_client: llm_client)
-    |> augment_history(long_term_memory, current_time, opts)
+    {status, prepared} =
+      if context_strategy == :conversation_summary do
+        %{low: low} =
+          EpochCompactionPolicy.watermarks(context_window, safe_limit_scale: safe_limit_scale)
+
+        compacted =
+          history
+          |> Pruner.prune()
+          |> prune_history(low, context_strategy: context_strategy, llm_client: llm_client)
+
+        {:compacted, compacted}
+      else
+        EpochCompactionPolicy.apply(history,
+          context_window: context_window,
+          safe_limit_scale: safe_limit_scale
+        )
+      end
+
+    {status, augment_history(prepared, long_term_memory, current_time, opts)}
+  end
+
+  defp safe_provider_config(llm_client, active_provider) do
+    if Code.ensure_loaded?(llm_client) and function_exported?(llm_client, :provider_config, 1) do
+      llm_client.provider_config(active_provider)
+    else
+      %{}
+    end
   end
 
   defp get_active_provider(%{provider: provider}) when is_binary(provider), do: provider
