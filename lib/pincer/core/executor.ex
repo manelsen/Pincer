@@ -10,7 +10,14 @@ defmodule Pincer.Core.Executor do
 
   use Boundary,
     deps: [Pincer.Core, Pincer.Core.Introspection, Pincer.Core.Memory, Pincer.Core.Skills],
-    exports: [EmptyResponseRecoveryPolicy, PromptAssembly, ToolRuntime, Trace, TurnOutcomePolicy]
+    exports: [
+      EmptyResponseRecoveryPolicy,
+      EpochCompactionPolicy,
+      PromptAssembly,
+      ToolRuntime,
+      Trace,
+      TurnOutcomePolicy
+    ]
 
   require Logger
 
