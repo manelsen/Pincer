@@ -222,6 +222,9 @@ defmodule Pincer.Core.Executor.PromptAssemblyTest do
       refute prompt =~ "## INTERNAL STATE:"
       refute prompt =~ "## LESSONS FROM EXPERIENCE:"
       assert prompt =~ "## CAPABILITIES & TOOLS:"
+      assert prompt =~ "Ground yourself strictly in the tool outputs above"
+      assert prompt =~ "For Git inspection tools"
+      assert prompt =~ "For GitHub tools"
     end
 
     test "degrades gracefully with warning on lesson error tuple or skill File.Error, but surfaces unexpected bugs" do

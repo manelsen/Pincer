@@ -10,6 +10,24 @@ defmodule Pincer.Core.Executor.ToolAnswerPatternPolicy do
   @base_grounding_prompt "[system] Ground yourself strictly in the tool outputs above. Do not invent files, results, success, or side effects. If a tool failed, found nothing, or returned limited data, say that plainly."
 
   @doc """
+  Returns the static post-tool grounding guidance embedded once in `messages[0]`,
+  avoiding ephemeral mid-history user messages that break prefix caching.
+  """
+  @spec static_guidance() :: String.t()
+  def static_guidance do
+    git_and_github =
+      build([%{"name" => "git_inspect"}, %{"name" => "github"}])
+
+    """
+    **TOOL GROUNDING POLICY**:
+    #{@base_grounding_prompt}
+
+    #{git_and_github}
+    """
+    |> String.trim()
+  end
+
+  @doc """
   Builds the post-tool grounding user message injected after tool results.
   """
   @spec grounding_message([map()]) :: map()

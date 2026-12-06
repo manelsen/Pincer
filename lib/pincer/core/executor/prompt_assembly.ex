@@ -11,6 +11,7 @@ defmodule Pincer.Core.Executor.PromptAssembly do
   alias Pincer.Core.Memory.CuratedMemory
   alias Pincer.Core.Memory.MemoryRecall
   alias Pincer.Core.Executor.Pruner
+  alias Pincer.Core.Executor.ToolAnswerPatternPolicy
 
   @max_recent_messages 15
 
@@ -95,6 +96,8 @@ defmodule Pincer.Core.Executor.PromptAssembly do
       - To talk to the current user in this session, just write plain text normally.
       - NEVER use `channel_actions` to talk to the user you are currently chatting with. That tool is only for sending messages to DIFFERENT channels or users.
       - **NEVER** return empty content after using tools. Always explain what you did.
+
+      #{ToolAnswerPatternPolicy.static_guidance()}
       """
       |> String.trim()
 

@@ -26,7 +26,6 @@ defmodule Pincer.Core.Executor do
   alias Pincer.Core.Policy
   alias Pincer.Core.Executor.PromptAssembly
   alias PincerPorts.Structs.Usage
-  alias Pincer.Core.Executor.ToolAnswerPatternPolicy
   alias Pincer.Core.Executor.ToolOnlyOutcomeFormatter
   alias Pincer.Core.Executor.TurnOutcomePolicy
   alias Pincer.Utils.Text
@@ -398,11 +397,7 @@ defmodule Pincer.Core.Executor do
 
         {tool_results, ctx} = ToolRunner.execute_batch(normalized_calls, ctx)
         new_logical_history = logical_history ++ [assistant_msg] ++ tool_results
-
-        new_prompt_history =
-          prompt_history ++
-            [assistant_msg] ++
-            tool_results ++ [ToolAnswerPatternPolicy.grounding_message(tool_results)]
+        new_prompt_history = prompt_history ++ [assistant_msg] ++ tool_results
 
         run_loop(new_logical_history, new_prompt_history, depth + 1, ctx)
 
