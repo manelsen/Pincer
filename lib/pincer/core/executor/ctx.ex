@@ -38,6 +38,7 @@ defmodule Pincer.Core.Executor.Ctx do
     :model_override,
     :trace,
     :context_strategy,
+    :self_state,
     tools_spec: nil,
     usage: nil,
     consecutive_errors: 0,
@@ -56,6 +57,7 @@ defmodule Pincer.Core.Executor.Ctx do
           model_override: model_override() | nil,
           trace: Trace.t() | nil,
           context_strategy: atom() | nil,
+          self_state: term(),
           tools_spec: [map()] | nil,
           usage: Usage.t() | nil,
           consecutive_errors: non_neg_integer(),
@@ -106,6 +108,7 @@ defmodule Pincer.Core.Executor.Ctx do
       model_override: ModelOverride.normalize(opts[:model_override]),
       trace: trace,
       context_strategy: Keyword.get(opts, :context_strategy),
+      self_state: Keyword.get(opts, :self_state),
       long_term_memory: Keyword.get(opts, :long_term_memory, ""),
       opts: opts
     }

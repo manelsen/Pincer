@@ -41,7 +41,6 @@ defmodule Pincer.Core.Executor.PromptAssembly do
   def build_system_prompt(opts) when is_list(opts) do
     workspace = Keyword.get(opts, :workspace_path, File.cwd!())
     root_agent_id = Keyword.get(opts, :root_agent_id, "default")
-    self_state = Keyword.get(opts, :self_state)
     lesson_store = Keyword.get(opts, :lesson_store, Pincer.Core.Introspection.LessonStore)
     prompt_index = Keyword.get(opts, :prompt_index, Pincer.Core.Skills.PromptIndex)
 
@@ -73,7 +72,6 @@ defmodule Pincer.Core.Executor.PromptAssembly do
 
       #{if style != "", do: "## COMMUNICATION STYLE:\n#{style}\n", else: ""}
       #{if history != "", do: "## SESSION HISTORY:\n#{history}\n", else: ""}
-      #{self_state_section(self_state)}
       #{lessons_section(root_agent_id, lesson_store)}
       #{skills_section(workspace, prompt_index)}
       ## CAPABILITIES & TOOLS:
@@ -151,41 +149,110 @@ defmodule Pincer.Core.Executor.PromptAssembly do
   end
 
   defp augment_history(history, memory, time, opts) do
-    case history do
-      [%{"role" => "system", "content" => content} = sys | rest] ->
-        workspace_path = Keyword.get(opts, :workspace_path, File.cwd!())
-
-        runtime_memory =
-          if memory != "" do
-            memory
-          else
-            CuratedMemory.read(workspace_path, :memory)
-          end
-
-        safe_memory = MemoryRecall.sanitize_for_prompt(runtime_memory)
-        {learnings, learnings_count} = fetch_active_learnings(opts)
-        memory_recall = Keyword.get(opts, :memory_recall, MemoryRecall)
-
-        recall =
-          memory_recall.build(history,
-            workspace_path: workspace_path,
-            learnings_count: learnings_count,
-            telemetry_session_id: Keyword.get(opts, :session_id)
-          ).prompt_block
-
-        new_content =
-          if safe_memory != "" do
-            "#{content}\n\n### TEMPORAL CONTEXT\nCURRENT TIME: #{time}\n\n### NARRATIVE MEMORY\n#{safe_memory}#{learnings}#{recall}"
-          else
-            "#{content}\n\n### TEMPORAL CONTEXT\nCURRENT TIME: #{time}#{learnings}#{recall}"
-          end
-
-        [%{sys | "content" => new_content} | rest]
-
-      _ ->
+    case find_last_user_index(history) do
+      nil ->
         history
+
+      idx ->
+        user_msg = Enum.at(history, idx)
+
+        if already_augmented?(user_msg) do
+          history
+        else
+          turn_context = build_turn_context(history, memory, time, opts)
+          updated_user = prepend_turn_context(user_msg, turn_context)
+          List.replace_at(history, idx, updated_user)
+        end
     end
   end
+
+  defp build_turn_context(history, memory, time, opts) do
+    workspace_path = Keyword.get(opts, :workspace_path, File.cwd!())
+
+    runtime_memory =
+      if memory != "" do
+        memory
+      else
+        CuratedMemory.read(workspace_path, :memory)
+      end
+
+    safe_memory = MemoryRecall.sanitize_for_prompt(runtime_memory)
+    {learnings, learnings_count} = fetch_active_learnings(opts)
+    memory_recall = Keyword.get(opts, :memory_recall, MemoryRecall)
+
+    recall =
+      memory_recall.build(history,
+        workspace_path: workspace_path,
+        learnings_count: learnings_count,
+        telemetry_session_id: Keyword.get(opts, :session_id)
+      ).prompt_block
+      |> String.trim()
+
+    internal_state =
+      opts
+      |> Keyword.get(:self_state)
+      |> self_state_section()
+      |> String.trim()
+
+    sections =
+      [
+        "CURRENT TIME: #{format_minute_time(time)}",
+        if(safe_memory != "", do: "### NARRATIVE MEMORY\n#{safe_memory}"),
+        if(internal_state != "", do: internal_state),
+        if(learnings != "", do: String.trim(learnings)),
+        if(recall != "", do: recall)
+      ]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join("\n\n")
+
+    "<turn_context>\n#{sections}\n</turn_context>"
+  end
+
+  defp find_last_user_index(history) do
+    history
+    |> Enum.with_index()
+    |> Enum.reverse()
+    |> Enum.find_value(fn {msg, idx} ->
+      if is_map(msg) and msg["role"] == "user", do: idx, else: nil
+    end)
+  end
+
+  defp already_augmented?(%{"content" => content}) when is_binary(content) do
+    String.starts_with?(content, "<turn_context>")
+  end
+
+  defp already_augmented?(%{"content" => [%{"type" => "text", "text" => text} | _]})
+       when is_binary(text) do
+    String.starts_with?(text, "<turn_context>")
+  end
+
+  defp already_augmented?(_msg), do: false
+
+  defp prepend_turn_context(%{"content" => content} = msg, turn_context)
+       when is_binary(content) do
+    %{msg | "content" => "#{turn_context}\n\n#{content}"}
+  end
+
+  defp prepend_turn_context(%{"content" => parts} = msg, turn_context) when is_list(parts) do
+    %{msg | "content" => [%{"type" => "text", "text" => "#{turn_context}\n\n"} | parts]}
+  end
+
+  defp prepend_turn_context(msg, turn_context) do
+    Map.put(msg, "content", turn_context)
+  end
+
+  defp format_minute_time(%DateTime{} = dt) do
+    Calendar.strftime(dt, "%Y-%m-%d %H:%MZ")
+  end
+
+  defp format_minute_time(time) when is_binary(time) do
+    case DateTime.from_iso8601(time) do
+      {:ok, dt, _offset} -> Calendar.strftime(dt, "%Y-%m-%d %H:%MZ")
+      _ -> time
+    end
+  end
+
+  defp format_minute_time(other), do: to_string(other)
 
   defp fetch_active_learnings(opts) do
     storage = Keyword.get(opts, :storage, Pincer.Ports.Storage)

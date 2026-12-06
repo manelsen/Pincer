@@ -68,7 +68,8 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
       has_tool_result? = Enum.any?(messages, &(&1["role"] == "tool"))
 
       cond do
-        (last_user && last_user["content"] == "turn 1 with tool") and not has_tool_result? ->
+        (last_user && String.contains?(to_string(last_user["content"]), "turn 1 with tool")) and
+            not has_tool_result? ->
           {:ok,
            [
              %{
@@ -227,7 +228,7 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
 
   # --- Tracked known gaps (flip to strict invariance as #173 and #174 land) ---
 
-  test "advancing current_time across turns currently mutates messages[0] (known gap #173 E1-03)",
+  test "advancing current_time across turns preserves byte-identical prefix (E1-03)",
        %{workspace: workspace} do
     system_prompt =
       PromptAssembly.build_system_prompt(workspace_path: workspace, root_agent_id: "cache_time")
@@ -251,22 +252,19 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
 
     turn2 =
       PromptAssembly.prepare(
-        [
-          %{"role" => "system", "content" => system_prompt},
-          %{"role" => "user", "content" => "first question"},
-          %{"role" => "assistant", "content" => "first answer"},
-          %{"role" => "user", "content" => "second question"}
-        ],
+        turn1 ++
+          [
+            %{"role" => "assistant", "content" => "first answer"},
+            %{"role" => "user", "content" => "second question"}
+          ],
         nil,
         Keyword.put(base_opts, :current_time, "2026-12-06 10:01:00.000002Z")
       )
 
-    # Known gap (#173 E1-03): CURRENT TIME is appended onto messages[0], diverging at index 0.
-    # Flip to `assert prefix_diverges_at(turn1, turn2) == :identical` when E1-03 lands.
-    assert prefix_diverges_at(turn1, turn2) == {:diverged, 0}
+    assert prefix_diverges_at(turn1, turn2) == :identical
   end
 
-  test "multi-turn Executor after tool use currently diverges on Turn 2 (known gap #173 E1-02/E1-03)",
+  test "multi-turn Executor after tool use preserves byte-identical prefix on Turn 2 (E1-02/E1-03)",
        %{workspace: workspace} do
     Process.put(:prompt_cache_recorder, self())
 
@@ -303,10 +301,7 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
 
     assert_receive {:llm_request, turn2_msgs, _}
 
-    # Known gap (#173 E1-02/E1-03): messages[0] timestamp + ephemeral grounding_message
-    # cause prefix divergence between Depth 1 of Turn 1 and Depth 0 of Turn 2.
-    # Flip to `assert prefix_diverges_at(depth1_msgs, turn2_msgs) == :identical` in E1.
-    refute prefix_diverges_at(depth1_msgs, turn2_msgs) == :identical
+    assert prefix_diverges_at(depth1_msgs, turn2_msgs) == :identical
   end
 
   test "history > 15 messages and 30k-char tool output currently slide/drop prefix (known gap #174 E2)",

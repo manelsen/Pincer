@@ -854,7 +854,7 @@ defmodule Pincer.Core.ExecutorStreamingTest do
     retained_messages =
       streamed_messages
       |> Enum.map(&Map.get(&1, "content", ""))
-      |> Enum.filter(&String.starts_with?(&1, "msg-"))
+      |> Enum.filter(&String.contains?(&1, "msg-"))
 
     assert length(retained_messages) >= 5
     assert Enum.at(retained_messages, 0) =~ "msg-5"

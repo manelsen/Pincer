@@ -89,7 +89,9 @@ defmodule Pincer.Core.Executor do
   defp run_loop(logical_history, prompt_history, depth, %Ctx{} = ctx) do
     case LoopGuard.check(logical_history, depth, ctx.deps.max_depth) do
       :ok ->
-        {prompt_history, ctx} = ensure_prompt_history(logical_history, prompt_history, ctx)
+        {logical_history, prompt_history, ctx} =
+          ensure_prompt_history(logical_history, prompt_history, ctx)
+
         ctx = drain_model_changes(ctx)
         do_run_loop(logical_history, prompt_history, depth, ctx)
 
@@ -102,12 +104,33 @@ defmodule Pincer.Core.Executor do
     end
   end
 
-  defp ensure_prompt_history(_logical_history, prompt_history, ctx)
+  defp ensure_prompt_history(logical_history, prompt_history, ctx)
        when not is_nil(prompt_history),
-       do: {prompt_history, ctx}
+       do: {logical_history, prompt_history, ctx}
 
   defp ensure_prompt_history(logical_history, nil, ctx) do
-    prepare_prompt_history(logical_history, ctx)
+    {prepared_history, ctx} = prepare_prompt_history(logical_history, ctx)
+    synced_logical = sync_augmented_user_message(logical_history, prepared_history)
+    {synced_logical, prepared_history, ctx}
+  end
+
+  defp sync_augmented_user_message(logical_history, prepared_history) do
+    case {find_last_user_index(logical_history), find_last_user_index(prepared_history)} do
+      {l_idx, p_idx} when is_integer(l_idx) and is_integer(p_idx) ->
+        List.replace_at(logical_history, l_idx, Enum.at(prepared_history, p_idx))
+
+      _ ->
+        logical_history
+    end
+  end
+
+  defp find_last_user_index(history) when is_list(history) do
+    history
+    |> Enum.with_index()
+    |> Enum.reverse()
+    |> Enum.find_value(fn {msg, idx} ->
+      if is_map(msg) and msg["role"] == "user", do: idx, else: nil
+    end)
   end
 
   defp drain_model_changes(%Ctx{} = ctx) do
@@ -135,6 +158,7 @@ defmodule Pincer.Core.Executor do
       history
       |> PromptAssembly.prepare(ctx.model_override,
         long_term_memory: ctx.long_term_memory,
+        self_state: ctx.self_state,
         current_time: DateTime.utc_now() |> DateTime.to_string(),
         workspace_path: ctx.workspace_path,
         session_id: ctx.session_id,

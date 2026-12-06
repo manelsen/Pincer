@@ -25,15 +25,57 @@ defmodule Pincer.Core.Executor.PromptAssemblyTest do
     def provider_config(_provider), do: nil
   end
 
-  test "prepare injects temporal context, narrative memory, learnings, and recall into system prompt" do
+  test "prepare keeps messages[0] static and injects temporal context, narrative memory, self_state, learnings, and recall into tail <turn_context>" do
     history = [
       %{"role" => "system", "content" => "System base"},
       %{"role" => "user", "content" => "Oi"}
     ]
 
+    self_state = %Schema{
+      agent_id: "agent-with-lessons",
+      wakefulness: "alert",
+      mood_valence: 0.4,
+      mood_arousal: 0.3,
+      focus: "issue-173",
+      concerns: [],
+      open_questions: [],
+      last_reflection_summary: nil
+    }
+
     prompt_history =
       PromptAssembly.prepare(history, %{provider: "stub_provider", model: "x"},
-        current_time: "2026-03-14 00:00:00Z",
+        current_time: "2026-03-14 00:00:59.123456Z",
+        long_term_memory: "User prefers concise answers.",
+        self_state: self_state,
+        workspace_path: "/tmp/pincer_prompt_assembly",
+        storage: StorageStub,
+        memory_recall: RecallStub,
+        llm_client: LLMStub,
+        context_strategy: nil
+      )
+
+    [system_msg, user_msg] = prompt_history
+    assert system_msg["content"] == "System base"
+
+    content = user_msg["content"]
+    assert String.starts_with?(content, "<turn_context>\n")
+    assert content =~ "CURRENT TIME: 2026-03-14 00:00Z"
+    refute content =~ "00:00:59"
+    assert content =~ "NARRATIVE MEMORY"
+    assert content =~ "User prefers concise answers."
+    assert content =~ "## INTERNAL STATE:"
+    assert content =~ "[Focus] issue-173"
+    assert content =~ "RECENT LEARNINGS & ERRORS"
+    assert content =~ "Use web_fetch for plain URL reading"
+    assert content =~ "browser pool unavailable"
+    assert content =~ "MEMORY RECALL"
+    assert content =~ "previous preference"
+    assert String.ends_with?(content, "</turn_context>\n\nOi")
+
+    # Idempotent: re-preparing does not double-wrap an already augmented user message.
+    reprepared =
+      PromptAssembly.prepare(prompt_history, %{provider: "stub_provider", model: "x"},
+        current_time: "2026-03-14 00:05:00Z",
         long_term_memory: "User prefers concise answers.",
         workspace_path: "/tmp/pincer_prompt_assembly",
         storage: StorageStub,
@@ -42,18 +84,7 @@ defmodule Pincer.Core.Executor.PromptAssemblyTest do
         context_strategy: nil
       )
 
-    [system_msg | _] = prompt_history
-    content = system_msg["content"]
-
-    assert content =~ "System base"
-    assert content =~ "CURRENT TIME: 2026-03-14 00:00:00Z"
-    assert content =~ "NARRATIVE MEMORY"
-    assert content =~ "User prefers concise answers."
-    assert content =~ "RECENT LEARNINGS & ERRORS"
-    assert content =~ "Use web_fetch for plain URL reading"
-    assert content =~ "browser pool unavailable"
-    assert content =~ "MEMORY RECALL"
-    assert content =~ "previous preference"
+    assert reprepared == prompt_history
   end
 
   test "prepare ignores process dictionary fallbacks when opts are omitted" do
@@ -76,7 +107,7 @@ defmodule Pincer.Core.Executor.PromptAssemblyTest do
       %{"role" => "user", "content" => "Oi"}
     ]
 
-    [system_msg | _] =
+    [system_msg, user_msg] =
       PromptAssembly.prepare(history, %{provider: "stub_provider", model: "x"},
         current_time: "2026-03-14 00:00:00Z",
         storage: StorageStub,
@@ -84,8 +115,9 @@ defmodule Pincer.Core.Executor.PromptAssemblyTest do
         llm_client: LLMStub
       )
 
-    refute system_msg["content"] =~ "PD_SECRET_MEMORY"
-    refute system_msg["content"] =~ "WS_SECRET_MEMORY"
+    assert system_msg["content"] == "System base"
+    refute user_msg["content"] =~ "PD_SECRET_MEMORY"
+    refute user_msg["content"] =~ "WS_SECRET_MEMORY"
   end
 
   defmodule LessonStoreStub do
@@ -195,8 +227,7 @@ defmodule Pincer.Core.Executor.PromptAssemblyTest do
       assert prompt =~ "Void"
       assert prompt =~ "## COMMUNICATION STYLE:\nDirect"
       assert prompt =~ "## SESSION HISTORY:\nPrev chat"
-      assert prompt =~ "## INTERNAL STATE:"
-      assert prompt =~ "[Focus] issue-1"
+      refute prompt =~ "## INTERNAL STATE:"
       assert prompt =~ "## LESSONS FROM EXPERIENCE:"
       assert prompt =~ "- Verify file paths before editing."
     end
@@ -295,7 +326,7 @@ defmodule Pincer.Core.Executor.PromptAssemblyTest do
         %{"role" => "user", "content" => "Oi"}
       ]
 
-      [system_msg | _] =
+      [system_msg, user_msg] =
         PromptAssembly.prepare(history, %{provider: "stub_provider", model: "x"},
           current_time: "2026-03-14 00:00:00Z",
           workspace_path: workspace,
@@ -305,7 +336,8 @@ defmodule Pincer.Core.Executor.PromptAssemblyTest do
           context_strategy: nil
         )
 
-      content = system_msg["content"]
+      assert system_msg["content"] == "System base"
+      content = user_msg["content"]
 
       assert content =~ "HEAD_MEMORY_LINE_1 "
       refute content =~ "HEAD_MEMORY_LINE_120 "
