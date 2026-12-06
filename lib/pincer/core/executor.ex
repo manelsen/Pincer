@@ -109,9 +109,19 @@ defmodule Pincer.Core.Executor do
        do: {logical_history, prompt_history, ctx}
 
   defp ensure_prompt_history(logical_history, nil, ctx) do
-    {prepared_history, ctx} = prepare_prompt_history(logical_history, ctx)
-    synced_logical = sync_augmented_user_message(logical_history, prepared_history)
-    {synced_logical, prepared_history, ctx}
+    {assembled_history, provider_config} = assemble_prompt_history(logical_history, ctx, [])
+    synced_logical = sync_augmented_user_message(logical_history, assembled_history)
+
+    resolved_history =
+      Attachments.resolve_history(assembled_history, provider_config, ctx.deps.file_fetcher)
+
+    ctx =
+      Ctx.record_trace(ctx, :memory, "prompt_prepared", %{
+        messages: length(resolved_history),
+        provider: Ctx.active_provider(ctx)
+      })
+
+    {synced_logical, resolved_history, ctx}
   end
 
   defp sync_augmented_user_message(logical_history, prepared_history) do
@@ -148,15 +158,29 @@ defmodule Pincer.Core.Executor do
 
   @doc false
   def prepare_prompt_history(history, %Ctx{} = ctx, opts \\ []) do
+    {assembled_history, provider_config} = assemble_prompt_history(history, ctx, opts)
+
+    prepared_history =
+      Attachments.resolve_history(assembled_history, provider_config, ctx.deps.file_fetcher)
+
+    ctx =
+      Ctx.record_trace(ctx, :memory, "prompt_prepared", %{
+        messages: length(prepared_history),
+        provider: Ctx.active_provider(ctx)
+      })
+
+    {prepared_history, ctx}
+  end
+
+  defp assemble_prompt_history(history, %Ctx{} = ctx, opts) do
     provider_name = Ctx.active_provider(ctx)
 
     provider_config =
       (Application.get_env(:pincer, :llm_providers, %{}) || %{})
       |> Map.get(provider_name, %{})
 
-    prepared_history =
-      history
-      |> PromptAssembly.prepare(ctx.model_override,
+    assembled =
+      PromptAssembly.prepare(history, ctx.model_override,
         long_term_memory: ctx.long_term_memory,
         self_state: ctx.self_state,
         current_time: DateTime.utc_now() |> DateTime.to_string(),
@@ -168,15 +192,8 @@ defmodule Pincer.Core.Executor do
         safe_limit_scale: Keyword.get(opts, :safe_limit_scale, 1.0),
         context_strategy: ctx.context_strategy
       )
-      |> Attachments.resolve_history(provider_config, ctx.deps.file_fetcher)
 
-    ctx =
-      Ctx.record_trace(ctx, :memory, "prompt_prepared", %{
-        messages: length(prepared_history),
-        provider: provider_name
-      })
-
-    {prepared_history, ctx}
+    {assembled, provider_config}
   end
 
   defp do_run_loop(logical_history, prompt_history, depth, %Ctx{} = ctx) do

@@ -130,8 +130,6 @@ defmodule Pincer.Core.Session.Server do
         root_agent_id: root_agent_id
       )
 
-    persona_fingerprint = PromptAssembly.persona_fingerprint(workspace_path)
-
     {history, fresh?} = SessionHistory.load(session_id, system_prompt)
 
     state = %{
@@ -142,7 +140,7 @@ defmodule Pincer.Core.Session.Server do
       principal_ref: Keyword.get(opts, :principal_ref),
       conversation_ref: Keyword.get(opts, :conversation_ref),
       workspace_path: workspace_path,
-      persona_fingerprint: persona_fingerprint,
+      persona_fingerprint: PromptAssembly.persona_fingerprint(workspace_path),
       blackboard_scope: blackboard_scope,
       history: history,
       status: :idle,
@@ -224,14 +222,7 @@ defmodule Pincer.Core.Session.Server do
 
   def handle_info({:system_update_prompt}, state) do
     Logger.info("[SESSION] #{state.session_id} hot-swapping system prompt...")
-    new_history = SessionHistory.swap_system_prompt(state.history, system_prompt(state))
-
-    {:noreply,
-     %{
-       state
-       | history: new_history,
-         persona_fingerprint: PromptAssembly.persona_fingerprint(state.workspace_path)
-     }}
+    {:noreply, refresh_prompt(state)}
   end
 
   def handle_info(:flush_input, state) do
@@ -247,8 +238,9 @@ defmodule Pincer.Core.Session.Server do
   def handle_info({trigger, prompt}, state)
       when trigger in [:cron_trigger, :scheduler_trigger] and is_binary(prompt) do
     Logger.info("[SESSION] #{state.session_id} #{trigger}: #{String.slice(prompt, 0, 80)}")
-    state = maybe_refresh_system_prompt(state)
-    {:noreply, TaskCoordinator.start_standard_turn(state, prompt)}
+
+    {:noreply,
+     state |> maybe_refresh_system_prompt() |> TaskCoordinator.start_standard_turn(prompt)}
   end
 
   def handle_info({:executor_trace, trace_meta}, state) when is_map(trace_meta),
@@ -301,16 +293,8 @@ defmodule Pincer.Core.Session.Server do
   def handle_info({:kernel_self_state_updated, self_state}, state),
     do: {:noreply, %{state | self_state: self_state}}
 
-  def handle_info({:kernel_skills_updated, _skill}, state) do
-    new_history = SessionHistory.swap_system_prompt(state.history, system_prompt(state))
-
-    {:noreply,
-     %{
-       state
-       | history: new_history,
-         persona_fingerprint: PromptAssembly.persona_fingerprint(state.workspace_path)
-     }}
-  end
+  def handle_info({:kernel_skills_updated, _skill}, state),
+    do: {:noreply, refresh_prompt(state)}
 
   def handle_info(msg, state) do
     Logger.debug("[SESSION] #{state.session_id} received unexpected message: #{inspect(msg)}")
@@ -326,11 +310,7 @@ defmodule Pincer.Core.Session.Server do
     {:reply, reply, next_state} =
       CommandDispatcher.dispatch_call(:reset, state, prompt_builder: &system_prompt/1)
 
-    {:reply, reply,
-     %{
-       next_state
-       | persona_fingerprint: PromptAssembly.persona_fingerprint(next_state.workspace_path)
-     }}
+    {:reply, reply, refresh_prompt(next_state)}
   end
 
   def handle_call({:set_model, _, _} = msg, _from, state),
@@ -381,26 +361,27 @@ defmodule Pincer.Core.Session.Server do
   end
 
   defp maybe_refresh_system_prompt(state) do
-    current_fp = PromptAssembly.persona_fingerprint(state.workspace_path)
-
-    if current_fp == Map.get(state, :persona_fingerprint) do
-      state
-    else
-      Logger.info(
-        "[SESSION] #{state.session_id} persona/bootstrap files changed; refreshing system prompt."
-      )
-
-      new_history = SessionHistory.swap_system_prompt(state.history, system_prompt(state))
-      %{state | history: new_history, persona_fingerprint: current_fp}
-    end
-  end
-
-  defp system_prompt(state) do
-    PromptAssembly.build_system_prompt(
-      workspace_path: state.workspace_path,
-      root_agent_id: state.root_agent_id
+    SessionHistory.refresh_system_prompt_if_changed(
+      state,
+      &PromptAssembly.persona_fingerprint/1,
+      &system_prompt/1
     )
   end
+
+  defp refresh_prompt(state) do
+    SessionHistory.refresh_system_prompt(
+      state,
+      &PromptAssembly.persona_fingerprint/1,
+      &system_prompt/1
+    )
+  end
+
+  defp system_prompt(state),
+    do:
+      PromptAssembly.build_system_prompt(
+        workspace_path: state.workspace_path,
+        root_agent_id: state.root_agent_id
+      )
 
   defp publish(session_id, event), do: PubSub.broadcast("session:#{session_id}", event)
 

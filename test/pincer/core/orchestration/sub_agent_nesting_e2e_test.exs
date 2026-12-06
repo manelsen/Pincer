@@ -133,7 +133,10 @@ defmodule Pincer.Core.Orchestration.SubAgentNestingE2ETest do
       end
     end
 
-    defp user_goal(%{"role" => "user", "content" => content}) when is_binary(content), do: content
+    defp user_goal(%{"role" => "user", "content" => content}) when is_binary(content) do
+      Regex.replace(~r/\A<turn_context>.*?<\/turn_context>\s*/s, content, "")
+    end
+
     defp user_goal(_message), do: nil
 
     # Holds the first/final turn of each scripted agent so the test can inspect

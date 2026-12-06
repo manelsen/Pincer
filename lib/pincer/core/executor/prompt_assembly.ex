@@ -167,7 +167,7 @@ defmodule Pincer.Core.Executor.PromptAssembly do
     end
   end
 
-  defp augment_history(history, memory, time, opts) do
+  defp augment_history([%{"role" => "system"} | _] = history, memory, time, opts) do
     case find_last_user_index(history) do
       nil ->
         history
@@ -184,6 +184,8 @@ defmodule Pincer.Core.Executor.PromptAssembly do
         end
     end
   end
+
+  defp augment_history(history, _memory, _time, _opts), do: history
 
   defp build_turn_context(history, memory, time, opts) do
     workspace_path = Keyword.get(opts, :workspace_path, File.cwd!())

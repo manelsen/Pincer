@@ -47,7 +47,7 @@ defmodule Pincer.Core.Session.TaskCoordinator do
         agent_id: state.root_agent_id,
         model_override: model_override_with_thinking(state),
         workspace_path: state.workspace_path,
-        self_state: state.self_state,
+        self_state: Map.get(state, :self_state),
         trace_events?: true,
         notify?: false
       ]
