@@ -64,4 +64,105 @@ defmodule Pincer.LLM.Providers.AnthropicTest do
     assert String.downcase(request) =~ "x-api-key: sk-ant-test"
     assert String.downcase(request) =~ "anthropic-version: 2023-06-01"
   end
+
+  describe "build_request_body/4 prompt caching breakpoints (E3-01)" do
+    defp count_cache_control(term) when is_map(term) do
+      own =
+        if Map.has_key?(term, :cache_control) or Map.has_key?(term, "cache_control"),
+          do: 1,
+          else: 0
+
+      own + Enum.reduce(Map.values(term), 0, fn v, acc -> acc + count_cache_control(v) end)
+    end
+
+    defp count_cache_control(list) when is_list(list) do
+      Enum.reduce(list, 0, fn item, acc -> acc + count_cache_control(item) end)
+    end
+
+    defp count_cache_control(_), do: 0
+
+    test "emits <= 4 cache_control breakpoints on system, last tool, and penultimate message" do
+      messages = [
+        %{"role" => "system", "content" => "You are Pincer."},
+        %{"role" => "user", "content" => "first question"},
+        %{"role" => "assistant", "content" => "first answer"},
+        %{"role" => "user", "content" => "second question"}
+      ]
+
+      tools = [
+        %{"function" => %{"name" => "alpha", "description" => "A", "parameters" => %{}}},
+        %{"function" => %{"name" => "beta", "description" => "B", "parameters" => %{}}}
+      ]
+
+      body = Anthropic.build_request_body(messages, "claude-sonnet-5-5", tools, %{})
+
+      assert body.system == [
+               %{type: "text", text: "You are Pincer.", cache_control: %{type: "ephemeral"}}
+             ]
+
+      [first_tool, last_tool] = body.tools
+      refute Map.has_key?(first_tool, :cache_control)
+      assert last_tool.cache_control == %{type: "ephemeral"}
+
+      [m1, m2, m3] = body.messages
+      assert m1["content"] == "first question"
+
+      assert m2["content"] == [
+               %{
+                 "type" => "text",
+                 "text" => "first answer",
+                 "cache_control" => %{"type" => "ephemeral"}
+               }
+             ]
+
+      assert m3["content"] == "second question"
+      assert count_cache_control(body) == 3
+      assert count_cache_control(body) <= 4
+    end
+
+    test "attaches rolling cache_control to last block when penultimate message has list content" do
+      messages = [
+        %{"role" => "system", "content" => "Sys"},
+        %{
+          "role" => "user",
+          "content" => [
+            %{"type" => "text", "text" => "part 1"},
+            %{"type" => "text", "text" => "part 2"}
+          ]
+        },
+        %{"role" => "assistant", "content" => ""},
+        %{"role" => "user", "content" => "latest"}
+      ]
+
+      body = Anthropic.build_request_body(messages, "claude-sonnet-5-5", [], %{})
+
+      [m1, m2, m3] = body.messages
+      # m2 has empty content so breakpoint falls back to m1's last block
+      assert List.last(m1["content"])["cache_control"] == %{"type" => "ephemeral"}
+      assert m2["content"] == ""
+      assert m3["content"] == "latest"
+      assert count_cache_control(body) == 2
+    end
+
+    test "omits all cache_control fields and keeps string system when prompt_caching: false" do
+      messages = [
+        %{"role" => "system", "content" => "You are Pincer."},
+        %{"role" => "user", "content" => "q1"},
+        %{"role" => "assistant", "content" => "a1"},
+        %{"role" => "user", "content" => "q2"}
+      ]
+
+      tools = [
+        %{"function" => %{"name" => "alpha", "description" => "A", "parameters" => %{}}}
+      ]
+
+      body =
+        Anthropic.build_request_body(messages, "claude-sonnet-5-5", tools, %{
+          prompt_caching: false
+        })
+
+      assert body.system == "You are Pincer."
+      assert count_cache_control(body) == 0
+    end
+  end
 end

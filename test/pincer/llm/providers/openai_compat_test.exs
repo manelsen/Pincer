@@ -173,4 +173,65 @@ defmodule Pincer.LLM.Providers.OpenAICompatTest do
       assert log =~ "\"content\" => \"oi\""
     end
   end
+
+  describe "prompt_cache_key (E3-03)" do
+    test "emits prompt_cache_key when enabled with session_id" do
+      body =
+        OpenAICompat.build_request_body(
+          [%{"role" => "user", "content" => "hi"}],
+          "gpt-6.2-sol",
+          [],
+          %{prompt_cache_key: true, session_id: "telegram_123"},
+          false
+        )
+
+      assert body[:prompt_cache_key] == "pincer:telegram_123"
+    end
+
+    test "emits explicit string prompt_cache_key when provided" do
+      body =
+        OpenAICompat.build_request_body(
+          [%{"role" => "user", "content" => "hi"}],
+          "gpt-6.2-sol",
+          [],
+          %{prompt_cache_key: "custom-key"},
+          false
+        )
+
+      assert body[:prompt_cache_key] == "custom-key"
+    end
+
+    test "omits prompt_cache_key for strict OpenAI-compat providers when absent or false" do
+      for cfg <- [
+            %{session_id: "telegram_123"},
+            %{prompt_cache_key: false, session_id: "telegram_123"}
+          ] do
+        body =
+          OpenAICompat.build_request_body(
+            [%{"role" => "user", "content" => "hi"}],
+            "llama-3.3-70b",
+            [],
+            cfg,
+            false
+          )
+
+        refute Map.has_key?(body, :prompt_cache_key)
+      end
+    end
+
+    test "omits prompt_cache_key when enabled but session_id is missing or empty" do
+      for cfg <- [%{prompt_cache_key: true}, %{prompt_cache_key: true, session_id: ""}] do
+        body =
+          OpenAICompat.build_request_body(
+            [%{"role" => "user", "content" => "hi"}],
+            "gpt-6.2-sol",
+            [],
+            cfg,
+            false
+          )
+
+        refute Map.has_key?(body, :prompt_cache_key)
+      end
+    end
+  end
 end

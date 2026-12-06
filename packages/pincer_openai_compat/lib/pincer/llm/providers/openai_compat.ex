@@ -190,6 +190,7 @@ defmodule Pincer.LLM.Providers.OpenAICompat do
 
     {token_key, safe_tokens} = completion_token_budget(messages, config)
     body = Map.put(body, token_key, safe_tokens)
+    body = maybe_put_prompt_cache_key(body, config)
 
     case config[:extra_body] do
       extra when is_map(extra) ->
@@ -199,6 +200,26 @@ defmodule Pincer.LLM.Providers.OpenAICompat do
         body
     end
   end
+
+  @doc false
+  @spec maybe_put_prompt_cache_key(map(), map()) :: map()
+  def maybe_put_prompt_cache_key(body, config) when is_map(body) and is_map(config) do
+    cache_key_opt = Map.get(config, :prompt_cache_key, Map.get(config, "prompt_cache_key"))
+    session_id = Map.get(config, :session_id, Map.get(config, "session_id"))
+
+    cond do
+      is_binary(cache_key_opt) and cache_key_opt != "" ->
+        Map.put(body, :prompt_cache_key, cache_key_opt)
+
+      cache_key_opt == true and is_binary(session_id) and session_id != "" ->
+        Map.put(body, :prompt_cache_key, "pincer:#{session_id}")
+
+      true ->
+        body
+    end
+  end
+
+  def maybe_put_prompt_cache_key(body, _config), do: body
 
   defp completion_token_budget(messages, config) do
     base_tokens =

@@ -223,7 +223,11 @@ defmodule Pincer.Core.Executor do
   defp do_run_loop(logical_history, prompt_history, depth, %Ctx{} = ctx) do
     Logger.info("[EXECUTOR] do_run_loop (Depth: #{depth})")
 
-    client_opts = Ctx.client_opts(ctx)
+    client_opts =
+      ctx
+      |> Ctx.client_opts()
+      |> maybe_put_session_id(ctx.session_id)
+
     {tools_spec, ctx} = ensure_tools_spec(ctx)
 
     Logger.info(
@@ -600,4 +604,11 @@ defmodule Pincer.Core.Executor do
       registry.list_tools()
     end
   end
+
+  defp maybe_put_session_id(opts, session_id)
+       when is_list(opts) and is_binary(session_id) and session_id != "" do
+    Keyword.put_new(opts, :session_id, session_id)
+  end
+
+  defp maybe_put_session_id(opts, _session_id), do: opts
 end

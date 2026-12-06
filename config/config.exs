@@ -66,7 +66,8 @@ config :pincer, :llm_providers, %{
     adapter: Pincer.LLM.Providers.OpenAI,
     env_key: "OPENAI_API_KEY",
     default_model: "gpt-6.2-sol",
-    context_window: 128_000
+    context_window: 128_000,
+    prompt_cache_key: true
   },
   "opencode_zen" => %{
     adapter: Pincer.LLM.Providers.OpencodeZen,
