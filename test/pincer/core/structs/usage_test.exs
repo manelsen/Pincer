@@ -64,6 +64,81 @@ defmodule Pincer.Core.Structs.UsageTest do
                total_tokens: 7
              }
     end
+
+    test "normalizes OpenAI/OpenRouter/Groq prompt_tokens_details.cached_tokens" do
+      assert Usage.normalize(%{
+               "prompt_tokens" => 1_000,
+               "completion_tokens" => 50,
+               "prompt_tokens_details" => %{"cached_tokens" => 850}
+             }) == %Usage{
+               prompt_tokens: 1_000,
+               completion_tokens: 50,
+               total_tokens: 1_050,
+               cache_read_tokens: 850,
+               cache_creation_tokens: 0
+             }
+
+      assert Usage.normalize(%{
+               prompt_tokens: 500,
+               completion_tokens: 20,
+               input_tokens_details: %{cached_tokens: 400}
+             }) == %Usage{
+               prompt_tokens: 500,
+               completion_tokens: 20,
+               total_tokens: 520,
+               cache_read_tokens: 400,
+               cache_creation_tokens: 0
+             }
+    end
+
+    test "normalizes DeepSeek prompt_cache_hit_tokens and Gemini cached_content_token_count" do
+      assert Usage.normalize(%{
+               "prompt_tokens" => 800,
+               "completion_tokens" => 40,
+               "prompt_cache_hit_tokens" => 720
+             }) == %Usage{
+               prompt_tokens: 800,
+               completion_tokens: 40,
+               total_tokens: 840,
+               cache_read_tokens: 720,
+               cache_creation_tokens: 0
+             }
+
+      assert Usage.normalize(%{
+               "prompt_tokens" => 600,
+               "completion_tokens" => 30,
+               "cached_content_token_count" => 500
+             }) == %Usage{
+               prompt_tokens: 600,
+               completion_tokens: 30,
+               total_tokens: 630,
+               cache_read_tokens: 500,
+               cache_creation_tokens: 0
+             }
+    end
+
+    test "normalizes Anthropic cache_read_input_tokens and cache_creation_input_tokens into prompt_tokens" do
+      anthropic_raw = %{
+        "input_tokens" => 100,
+        "output_tokens" => 20,
+        "cache_read_input_tokens" => 900,
+        "cache_creation_input_tokens" => 50
+      }
+
+      normalized = Usage.normalize(anthropic_raw)
+
+      assert normalized == %Usage{
+               prompt_tokens: 1_050,
+               completion_tokens: 20,
+               total_tokens: 1_070,
+               cache_read_tokens: 900,
+               cache_creation_tokens: 50
+             }
+
+      # Re-normalizing struct or persisted map must be idempotent (no double-counting).
+      assert Usage.normalize(normalized) == normalized
+      assert Usage.normalize(Usage.to_map(normalized)) == normalized
+    end
   end
 
   describe "normalize_optional/1" do
@@ -78,18 +153,59 @@ defmodule Pincer.Core.Structs.UsageTest do
   end
 
   describe "add/2 and to_map/1" do
-    test "adds two Usage structs and serializes to string-keyed map" do
-      a = Usage.new(prompt_tokens: 10, completion_tokens: 5)
-      b = Usage.new(%{"prompt_tokens" => 4, "completion_tokens" => 6})
+    test "adds two Usage structs including cache fields and serializes to string-keyed map" do
+      a =
+        Usage.new(
+          prompt_tokens: 100,
+          completion_tokens: 5,
+          cache_read_tokens: 80,
+          cache_creation_tokens: 10
+        )
+
+      b =
+        Usage.new(%{
+          "prompt_tokens" => 40,
+          "completion_tokens" => 6,
+          "cache_read_tokens" => 20,
+          "cache_creation_tokens" => 5
+        })
+
       sum = Usage.add(a, b)
 
-      assert sum == %Usage{prompt_tokens: 14, completion_tokens: 11, total_tokens: 25}
+      assert sum == %Usage{
+               prompt_tokens: 140,
+               completion_tokens: 11,
+               total_tokens: 151,
+               cache_read_tokens: 100,
+               cache_creation_tokens: 15
+             }
 
       assert Usage.to_map(sum) == %{
-               "prompt_tokens" => 14,
+               "prompt_tokens" => 140,
                "completion_tokens" => 11,
-               "total_tokens" => 25
+               "total_tokens" => 151,
+               "cache_read_tokens" => 100,
+               "cache_creation_tokens" => 15
              }
+    end
+  end
+
+  describe "cache_hit_ratio/1 and cache_hit_percent/1" do
+    test "returns 0.0 and 0 when prompt_tokens or cache_read_tokens is 0" do
+      assert Usage.cache_hit_ratio(%Usage{}) == 0.0
+      assert Usage.cache_hit_percent(%Usage{}) == 0
+      assert Usage.cache_hit_ratio(%Usage{prompt_tokens: 100, cache_read_tokens: 0}) == 0.0
+      assert Usage.cache_hit_percent(%Usage{prompt_tokens: 100, cache_read_tokens: 0}) == 0
+    end
+
+    test "computes ratio and rounded percent and clamps to 1.0 / 100" do
+      u = %Usage{prompt_tokens: 1_000, cache_read_tokens: 900}
+      assert_in_delta Usage.cache_hit_ratio(u), 0.9, 1.0e-6
+      assert Usage.cache_hit_percent(u) == 90
+
+      clamped = %Usage{prompt_tokens: 100, cache_read_tokens: 150}
+      assert Usage.cache_hit_ratio(clamped) == 1.0
+      assert Usage.cache_hit_percent(clamped) == 100
     end
   end
 end

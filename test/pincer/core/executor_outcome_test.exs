@@ -154,4 +154,166 @@ defmodule Pincer.Core.ExecutorOutcomeTest do
 
     assert_received {:executor_failed, ^err_ref, :backend_down}
   end
+
+  defmodule StubToolRegistry do
+    @behaviour Pincer.Ports.ToolRegistry
+
+    @impl true
+    def list_tools do
+      [
+        %{
+          "type" => "function",
+          "function" => %{
+            "name" => "echo_tool",
+            "description" => "Echoes input",
+            "parameters" => %{"type" => "object", "properties" => %{}}
+          }
+        }
+      ]
+    end
+
+    @impl true
+    def execute_tool("echo_tool", _args, _ctx), do: {:ok, "ok"}
+  end
+
+  defmodule MultiDepthUsageLLM do
+    @behaviour Pincer.Ports.LLM
+
+    @impl true
+    def chat_completion(_messages, _opts), do: {:error, :not_implemented}
+
+    @impl true
+    def stream_completion(messages, _opts) do
+      has_tool_result? = Enum.any?(messages, &(&1["role"] == "tool"))
+
+      if has_tool_result? do
+        {:ok, [%{"choices" => [%{"delta" => %{"content" => "Done after tool"}}]}],
+         %{
+           "prompt_tokens" => 150,
+           "completion_tokens" => 30,
+           "prompt_tokens_details" => %{"cached_tokens" => 120}
+         }}
+      else
+        {:ok,
+         [
+           %{
+             "choices" => [
+               %{
+                 "delta" => %{
+                   "tool_calls" => [
+                     %{
+                       "index" => 0,
+                       "id" => "call_1",
+                       "function" => %{"name" => "echo_tool", "arguments" => "{}"}
+                     }
+                   ]
+                 }
+               }
+             ]
+           }
+         ],
+         %{
+           "prompt_tokens" => 100,
+           "completion_tokens" => 20,
+           "prompt_tokens_details" => %{"cached_tokens" => 80}
+         }}
+      end
+    end
+
+    @impl true
+    def list_providers, do: []
+    @impl true
+    def list_models(_id), do: []
+    @impl true
+    def transcribe_audio(_path, _opts), do: {:error, :not_implemented}
+    @impl true
+    def generate_embedding(_text, _opts), do: {:error, :not_implemented}
+    @impl true
+    def provider_config(_id), do: nil
+  end
+
+  defmodule DepthZeroOnlyUsageLLM do
+    @behaviour Pincer.Ports.LLM
+
+    @impl true
+    def chat_completion(_messages, _opts), do: {:error, :not_implemented}
+
+    @impl true
+    def stream_completion(messages, _opts) do
+      has_tool_result? = Enum.any?(messages, &(&1["role"] == "tool"))
+
+      if has_tool_result? do
+        {:ok, [%{"choices" => [%{"delta" => %{"content" => "Done without depth 1 usage"}}]}], nil}
+      else
+        {:ok,
+         [
+           %{
+             "choices" => [
+               %{
+                 "delta" => %{
+                   "tool_calls" => [
+                     %{
+                       "index" => 0,
+                       "id" => "call_2",
+                       "function" => %{"name" => "echo_tool", "arguments" => "{}"}
+                     }
+                   ]
+                 }
+               }
+             ]
+           }
+         ], %{"prompt_tokens" => 90, "completion_tokens" => 10}}
+      end
+    end
+
+    @impl true
+    def list_providers, do: []
+    @impl true
+    def list_models(_id), do: []
+    @impl true
+    def transcribe_audio(_path, _opts), do: {:error, :not_implemented}
+    @impl true
+    def generate_embedding(_text, _opts), do: {:error, :not_implemented}
+    @impl true
+    def provider_config(_id), do: nil
+  end
+
+  test "run/4 accumulates Usage across multi-depth tool loops including cache tokens" do
+    history = [%{"role" => "user", "content" => "run echo"}]
+
+    expected = %Usage{
+      prompt_tokens: 250,
+      completion_tokens: 50,
+      total_tokens: 300,
+      cache_read_tokens: 200,
+      cache_creation_tokens: 0
+    }
+
+    assert {:ok, _final_history, "Done after tool", ^expected} =
+             Executor.run(self(), "outcome_multi_depth_usage", history,
+               llm_client: MultiDepthUsageLLM,
+               tool_registry: StubToolRegistry
+             )
+
+    assert_receive {:executor_finished, _hist, "Done after tool", ^expected}, 1_000
+  end
+
+  test "run/4 preserves depth 0 usage when final depth returns nil usage" do
+    history = [%{"role" => "user", "content" => "run echo"}]
+
+    expected = %Usage{
+      prompt_tokens: 90,
+      completion_tokens: 10,
+      total_tokens: 100,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0
+    }
+
+    assert {:ok, _final_history, "Done without depth 1 usage", ^expected} =
+             Executor.run(self(), "outcome_depth0_only_usage", history,
+               llm_client: DepthZeroOnlyUsageLLM,
+               tool_registry: StubToolRegistry,
+               notify?: false
+             )
+  end
 end
