@@ -71,5 +71,15 @@ defmodule Pincer.Core.Project.ProjectRouterTest do
       assert ProjectRouter.format_usage_line(usage) ==
                "Tokens this session: 1000 in · 50 out · cache 90% (900 read)"
     end
+
+    test "omits cache suffix when prompt_tokens is 0 even if cache_read_tokens > 0" do
+      usage = %PincerPorts.Structs.Usage{
+        prompt_tokens: 0,
+        completion_tokens: 10,
+        cache_read_tokens: 50
+      }
+
+      assert ProjectRouter.format_usage_line(usage) == "Tokens this session: 0 in · 10 out"
+    end
   end
 end

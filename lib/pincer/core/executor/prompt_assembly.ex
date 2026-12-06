@@ -34,6 +34,25 @@ defmodule Pincer.Core.Executor.PromptAssembly do
   end
 
   @doc """
+  Computes a lightweight content fingerprint for the workspace's persona and
+  bootstrap files so `Session.Server` only refreshes `messages[0]` when they
+  actually change on disk.
+  """
+  @spec persona_fingerprint(String.t()) :: binary()
+  def persona_fingerprint(workspace_path) when is_binary(workspace_path) do
+    payload = {
+      bootstrap_active?(workspace_path),
+      AgentPaths.read_file(AgentPaths.bootstrap_path(workspace_path)),
+      AgentPaths.read_file(AgentPaths.identity_path(workspace_path)),
+      AgentPaths.read_file(AgentPaths.soul_path(workspace_path)),
+      AgentPaths.read_file(AgentPaths.user_path(workspace_path)),
+      AgentPaths.read_file(AgentPaths.style_path(workspace_path))
+    }
+
+    :crypto.hash(:sha256, :erlang.term_to_binary(payload))
+  end
+
+  @doc """
   Builds the initial system prompt from workspace persona files, introspective
   `self_state`, and active learned lessons.
   """

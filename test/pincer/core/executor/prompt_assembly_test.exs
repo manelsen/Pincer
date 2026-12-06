@@ -369,4 +369,27 @@ defmodule Pincer.Core.Executor.PromptAssemblyTest do
       assert prompt =~ "[truncated]"
     end
   end
+
+  describe "persona_fingerprint/1" do
+    test "stays identical when persona files are unchanged and changes on edit or bootstrap completion" do
+      workspace =
+        Path.join(System.tmp_dir!(), "pincer_pa_fp_#{System.unique_integer([:positive])}")
+
+      File.mkdir_p!(AgentPaths.pincer_dir(workspace))
+      on_exit(fn -> File.rm_rf!(workspace) end)
+
+      File.write!(AgentPaths.bootstrap_path(workspace), "# Birth ritual")
+      fp1 = PromptAssembly.persona_fingerprint(workspace)
+      fp2 = PromptAssembly.persona_fingerprint(workspace)
+      assert fp1 == fp2
+
+      File.write!(AgentPaths.identity_path(workspace), "# Irineos")
+      File.write!(AgentPaths.soul_path(workspace), "# Soul")
+      File.rm!(AgentPaths.bootstrap_path(workspace))
+
+      fp3 = PromptAssembly.persona_fingerprint(workspace)
+      refute fp3 == fp1
+      assert PromptAssembly.persona_fingerprint(workspace) == fp3
+    end
+  end
 end

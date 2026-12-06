@@ -345,7 +345,7 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
     assert length(prepared_after) < length(with_big_tool)
   end
 
-  test "Session.Server currently retains stale BOOTSTRAP prompt after bootstrap completes (known gap #173 E1-04)" do
+  test "Session.Server refreshes messages[0] once bootstrap completes and keeps it stable thereafter (E1-04)" do
     workspace =
       Path.join(
         System.tmp_dir!(),
@@ -375,12 +375,23 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
 
     refute PromptAssembly.bootstrap_active?(workspace)
 
-    {:ok, state} = SessionServer.get_status(session_id)
-    [%{"role" => "system", "content" => sys_content} | _] = state.history
+    # Trigger a turn so Session.Server checks the persona fingerprint before starting
+    send(pid, {:scheduler_trigger, "hello after bootstrap"})
+    :timer.sleep(100)
 
-    # Known gap (#173 E1-04): Session.Server never refreshes messages[0] after bootstrap finishes.
-    # Flip to `refute String.contains?(sys_content, "BOOTSTRAP MODE ACTIVE")` in E1-04.
-    assert String.contains?(sys_content, "BOOTSTRAP MODE ACTIVE")
+    {:ok, state1} = SessionServer.get_status(session_id)
+    [%{"role" => "system", "content" => sys_content1} | _] = state1.history
+
+    refute String.contains?(sys_content1, "BOOTSTRAP MODE ACTIVE")
+    assert String.contains?(sys_content1, "# Irineos")
+
+    # Subsequent turn with unchanged persona files keeps messages[0] byte-identical
+    send(pid, {:scheduler_trigger, "second message"})
+    :timer.sleep(100)
+
+    {:ok, state2} = SessionServer.get_status(session_id)
+    [%{"role" => "system", "content" => sys_content2} | _] = state2.history
+    assert sys_content2 == sys_content1
   end
 
   # --- Canonical prefix-comparison helpers ---
