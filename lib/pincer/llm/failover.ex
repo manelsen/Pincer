@@ -105,8 +105,11 @@ defmodule Pincer.LLM.Failover do
 
       provider_config =
         case Keyword.get(opts, :session_id) do
-          sid when is_binary(sid) and sid != "" -> Map.put_new(auth.config, :session_id, sid)
-          _ -> auth.config
+          sid when is_binary(sid) and sid != "" and is_map(auth.config) ->
+            Map.put_new(auth.config, :session_id, sid)
+
+          _ ->
+            auth.config
         end
 
       request = %{

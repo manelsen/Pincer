@@ -63,7 +63,9 @@ similarity. FTS5 full-text search is always available.
 ### 1. Session Pruner (`Pincer.Core.Executor.Pruner`)
 
 Replaces old tool results in conversation history with compact summaries
-to reduce token bloat. Integrated into `PromptAssembly.prepare/3`.
+to reduce token bloat. Invoked during epoch compaction (`EpochCompactionPolicy.apply/2`)
+and `:conversation_summary` pruning rather than unconditionally on every turn,
+preserving the append-only KV prefix cache within an epoch.
 
 ```elixir
 # Default: keep last 6 messages intact, summarize older tool results
@@ -641,4 +643,31 @@ Closes shell-execution bypasses, sidecar PoC leaks, and unhardened defaults befo
   - `Pincer.Channels.Webhook` (`packages/pincer_webhook`) verifies tokens using `:crypto.hash_equals/2` after length matching, owns `Pincer.Channels.Webhook.{Plug, Listener, RateLimiter}`, and exposes `extra_child_specs/1` so `Pincer.Channels.Factory` boots the listener polymorphically without hardcoded adapter checks.
 - **Loopback Default for `/health` Endpoint**:
   - `Pincer.Adapters.Health.Plug.bind_ip/0` resolves `health_ip` / `PINCER_HEALTH_IP` and defaults `Bandit` to `{127, 0, 0, 1}`.
+
+### 22. Cache-First Prompt Assembly & Prefix Caching
+
+Preserves byte-identical `tools` + `messages[0..prev_len-1]` prefixes across turns and tool-call depths so fixed cache-capable LLM providers achieve >= 85–95% KV prefix cache hit rates:
+
+- **Cache Telemetry & `/status` (`PincerPorts.Structs.Usage`, `Executor.Ctx`, `ProjectRouter`)**:
+  - `%Usage{}` tracks `cache_read_tokens` and `cache_creation_tokens`, normalizes Anthropic `input_tokens` (which exclude cached tokens), and exposes `cache_hit_ratio/1` and `cache_hit_percent/1`.
+  - `Executor` accumulates `%Usage{}` across all tool-calling recursion depths via `Ctx.record_usage/2` and logs per-turn `cache_read`, `cache_create`, and `cache_hit=%`.
+  - `/status` renders the session cache hit percentage via `ProjectRouter.format_usage_line/1` (e.g. `122766 in · 5124 out · cache 95%`).
+- **Static Prefix & Tail Context (`PromptAssembly`, `NativeToolRegistry`, `ToolCall`, `Session.Server`)**:
+  - `messages[0]` is a static system prompt (including `ToolAnswerPatternPolicy.static_guidance/0`); no per-turn timestamps, memory recall, or ephemeral grounding messages are injected into `messages[0]`.
+  - Dynamic per-turn context (`CURRENT TIME` at minute precision, `NARRATIVE MEMORY`, `INTERNAL STATE`, `RECENT LEARNINGS`, `MEMORY RECALL`) is prepended in a `<turn_context>` block on the tail user message and synced into in-memory `logical_history` before `Attachments.resolve_history/3` (SQLite persisted messages stay clean).
+  - Tool specs are deterministically sorted by name in `NativeToolRegistry.list_tools/1` and `ToolCall.clean_specs/1`, and frozen per turn in `Ctx.tools_spec`.
+  - `Session.Server` tracks `PromptAssembly.persona_fingerprint/1` and refreshes `messages[0]` automatically when bootstrap completes or `.pincer/{IDENTITY,SOUL,USER,STYLE}.md` changes on disk.
+- **Epoch Compaction (`Pincer.Core.Executor.EpochCompactionPolicy`)**:
+  - Every provider in `config/config.exs` declares its real `:context_window` (`google: 1_000_000`, `anthropic: 200_000`, `ollama: 32_000`, others `128_000`).
+  - History grows strictly append-only until estimated tokens cross the `high` watermark, at which point a single epoch compaction runs `Pruner.prune/2`, strips `<turn_context>` from older user messages, and trims to `<= low` watermark.
+  - Configurable via `config :pincer, :prompt_cache_epoch`:
+    - `max_epoch_tokens`: `64_000` (default)
+    - `high_watermark_ratio`: `0.65` (default)
+    - `low_watermark_ratio`: `0.30` (default)
+- **Provider Cache Directives (`packages/pincer_*`)**:
+  - `pincer_anthropic`: emits up to 3 `cache_control: %{type: "ephemeral"}` breakpoints (`<= 4` limit) on `system`, last tool, and the penultimate non-empty message (`prompt_caching: false` opts out).
+  - `pincer_openrouter`: applies `cache_control` breakpoints on `system` and rolling history only for allowlisted model prefixes (default `["anthropic/"]`, configurable via `prompt_cache_models`, opt-out via `prompt_caching: false`).
+  - `pincer_openai` / `pincer_openai_compat`: emits `prompt_cache_key: "pincer:#{session_id}"` only when enabled (`prompt_cache_key: true` enabled by default for `"openai"`), omitting it on strict OpenAI-compatible backends (Groq, vLLM, Ollama, etc.).
+- **Dynamic Meta-Router Caveat (`openrouter/free`, `openrouter/auto`)**:
+  - Dynamic routers that switch backend providers or models between turns cannot reuse KV-cache state and will report ~0% cache hit regardless of prefix stability. Pin a fixed cache-capable model to achieve >= 85% prefix cache hit rates.
 
