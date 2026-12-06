@@ -61,7 +61,11 @@ defmodule Pincer.Adapters.NativeToolRegistry do
         %{"type" => "function", "function" => s, "_type" => :mcp}
       end)
 
-    native_specs ++ mcp_specs
+    (native_specs ++ mcp_specs)
+    |> Enum.sort_by(fn spec ->
+      (get_in(spec, ["function", "name"]) || get_in(spec, ["function", :name]) || "")
+      |> to_string()
+    end)
   end
 
   defp normalize_spec(%{"type" => "function", "function" => _} = spec), do: spec

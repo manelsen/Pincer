@@ -160,7 +160,7 @@ defmodule Pincer.Core.Executor do
     Logger.info("[EXECUTOR] do_run_loop (Depth: #{depth})")
 
     client_opts = Ctx.client_opts(ctx)
-    tools_spec = fetch_tools_spec(ctx) |> ToolCall.clean_specs()
+    {tools_spec, ctx} = ensure_tools_spec(ctx)
 
     Logger.info(
       "[EXECUTOR] Sending prompt to LLM (STREAMING). History size: #{length(prompt_history)}"
@@ -510,6 +510,14 @@ defmodule Pincer.Core.Executor do
     do: send(pid, {:executor_failed, ref, reason})
 
   defp notify_failed(_ctx, _reason), do: :ok
+
+  defp ensure_tools_spec(%Ctx{tools_spec: tools_spec} = ctx) when is_list(tools_spec),
+    do: {tools_spec, ctx}
+
+  defp ensure_tools_spec(%Ctx{} = ctx) do
+    tools_spec = ctx |> fetch_tools_spec() |> ToolCall.clean_specs()
+    {tools_spec, %{ctx | tools_spec: tools_spec}}
+  end
 
   defp fetch_tools_spec(%Ctx{} = ctx) do
     registry = ctx.deps.tool_registry
