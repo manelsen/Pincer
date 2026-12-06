@@ -116,7 +116,7 @@ defmodule Pincer.Core.Session.TaskCoordinator do
     publish_fn = publish_fn(opts)
 
     history_mod.persist_assistant_response(state.session_id, response)
-    normalized_usage = Usage.normalize(usage)
+    %Usage{} = normalized_usage = Usage.normalize(usage)
     new_totals = Usage.add(state.token_usage_total, normalized_usage)
 
     publish_fn.(state.session_id, {:agent_response, response, usage})
@@ -125,7 +125,9 @@ defmodule Pincer.Core.Session.TaskCoordinator do
     if state.turn_start_ms do
       telemetry.emit_conversation_turn_stop(state.session_id, state.turn_start_ms, %{
         prompt_tokens: normalized_usage.prompt_tokens,
-        completion_tokens: normalized_usage.completion_tokens
+        completion_tokens: normalized_usage.completion_tokens,
+        cache_read_tokens: normalized_usage.cache_read_tokens,
+        cache_creation_tokens: normalized_usage.cache_creation_tokens
       })
     end
 
