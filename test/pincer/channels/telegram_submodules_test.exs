@@ -322,6 +322,36 @@ defmodule Pincer.Channels.TelegramSubmodulesTest do
     end
   end
 
+  describe "Media file download" do
+    setup do
+      previous_pincer = Application.fetch_env(:pincer, :telegram_token)
+      previous_library = Application.fetch_env(:telegex, :token)
+
+      on_exit(fn ->
+        restore_env(:pincer, :telegram_token, previous_pincer)
+        restore_env(:telegex, :token, previous_library)
+      end)
+    end
+
+    test "the file URL carries the token from Pincer config (D4)" do
+      Application.put_env(:pincer, :telegram_token, "123:PINCER")
+      Application.put_env(:telegex, :token, "123:LIBRARY")
+
+      assert Media.file_url("voice/a.oga") ==
+               {:ok, "https://api.telegram.org/file/bot123:PINCER/voice/a.oga"}
+    end
+
+    test "without a Pincer token there is no URL, even if a library has one (fail closed)" do
+      Application.delete_env(:pincer, :telegram_token)
+      Application.put_env(:telegex, :token, "123:LIBRARY")
+
+      assert Media.file_url("voice/a.oga") == {:error, :telegram_token_missing}
+    end
+  end
+
+  defp restore_env(app, key, {:ok, value}), do: Application.put_env(app, key, value)
+  defp restore_env(app, key, :error), do: Application.delete_env(app, key)
+
   describe "Update" do
     test "logs and ignores unsupported updates and malformed messages" do
       previous_level = Logger.level()

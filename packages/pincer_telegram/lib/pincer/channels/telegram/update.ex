@@ -22,15 +22,24 @@ defmodule Pincer.Channels.Telegram.Update do
     :ok
   rescue
     error ->
-      Logger.error("[TELEGRAM] Failed processing update: #{Exception.message(error)}")
+      Logger.error(
+        "[TELEGRAM] Failed processing update #{update_id(update)}, skipped: #{Exception.message(error)}"
+      )
+
       Logger.debug("[TELEGRAM] Update payload: #{inspect(update)}")
       :ok
   catch
     kind, reason ->
-      Logger.error("[TELEGRAM] Failed processing update (#{kind}): #{inspect(reason)}")
+      Logger.error(
+        "[TELEGRAM] Failed processing update #{update_id(update)} (#{kind}), skipped: #{inspect(reason)}"
+      )
+
       Logger.debug("[TELEGRAM] Update payload: #{inspect(update)}")
       :ok
   end
+
+  defp update_id(%{update_id: id}), do: inspect(id)
+  defp update_id(_), do: "without update_id"
 
   @doc """
   Dispatches a Telegram update map by payload type (`callback_query` or `message`).

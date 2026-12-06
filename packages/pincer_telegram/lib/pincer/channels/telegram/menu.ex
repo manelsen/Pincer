@@ -5,6 +5,7 @@ defmodule Pincer.Channels.Telegram.Menu do
 
   require Logger
 
+  alias Pincer.Channels.Telegram.Keyboard
   alias Pincer.Channels.Telegram.Session
   alias Pincer.Channels.Telegram.Transport
 
@@ -164,7 +165,7 @@ defmodule Pincer.Channels.Telegram.Menu do
         chat_id,
         message_id,
         title,
-        reply_markup: %Telegex.Type.InlineKeyboardMarkup{inline_keyboard: buttons},
+        reply_markup: Keyboard.inline(buttons),
         parse_mode: "HTML"
       )
     end
@@ -180,7 +181,7 @@ defmodule Pincer.Channels.Telegram.Menu do
         chat_id,
         message_id,
         "🔧 <b>Selecione o Provider:</b>",
-        reply_markup: %Telegex.Type.InlineKeyboardMarkup{inline_keyboard: buttons},
+        reply_markup: Keyboard.inline(buttons),
         parse_mode: "HTML"
       )
     end

@@ -73,11 +73,7 @@ defmodule Pincer.Channels.Telegram.Poller do
       {:ok, updates} ->
         Enum.each(updates, &Update.process/1)
 
-        new_offset =
-          case List.last(updates) do
-            %{update_id: update_id} -> update_id + 1
-            _ -> offset
-          end
+        new_offset = next_offset(updates, offset)
 
         if new_offset != offset do
           persist_offset(offset_path, new_offset)
@@ -107,6 +103,18 @@ defmodule Pincer.Channels.Telegram.Poller do
 
         {offset, next_failures}
     end
+  end
+
+  # Past the highest update_id of the batch, whatever order or shape the batch has:
+  # an update that could not be handled is skipped, never polled again.
+  defp next_offset(updates, offset) do
+    updates
+    |> Enum.flat_map(fn
+      %{update_id: id} when is_integer(id) -> [id + 1]
+      _ -> []
+    end)
+    |> Enum.max(fn -> offset end)
+    |> max(offset)
   end
 
   @doc """

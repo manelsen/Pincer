@@ -65,7 +65,7 @@ defmodule Pincer.Adapters.AttachmentFetcherTest do
   end
 
   test "resolves an existing Telegram reference using the configured token" do
-    with_env(:telegex, :token, "test_token")
+    with_env(:pincer, :telegram_token, "test_token")
 
     with_env(:pincer, :network_guard_resolver, fn "api.telegram.org" ->
       {:ok, [{93, 184, 216, 34}]}
@@ -90,6 +90,19 @@ defmodule Pincer.Adapters.AttachmentFetcherTest do
 
     assert {:ok, "file contents"} =
              AttachmentFetcher.fetch(reference, {:inline, 128}, http_client: inline_client)
+  end
+
+  test "reads the token from Pincer config, not from a client library's app env (D4)" do
+    with_env(:pincer, :telegram_token, nil)
+    Application.delete_env(:pincer, :telegram_token)
+    with_env(:telegex, :token, "library_token")
+
+    http_client = fn url, _opts -> flunk("no request expected, got #{url}") end
+
+    assert {:error, :telegram_token_missing} =
+             AttachmentFetcher.fetch("telegram://file/docs/a.txt", :workspace,
+               http_client: http_client
+             )
   end
 
   test "returns errors for a missing token, an unsupported workspace reference, and HTTP failure" do
