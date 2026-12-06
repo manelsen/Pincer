@@ -26,7 +26,6 @@ defmodule Pincer.Core.Executor do
   alias Pincer.Core.Policy
   alias Pincer.Core.Executor.PromptAssembly
   alias PincerPorts.Structs.Usage
-  alias Pincer.Core.Executor.ToolAnswerPatternPolicy
   alias Pincer.Core.Executor.ToolOnlyOutcomeFormatter
   alias Pincer.Core.Executor.TurnOutcomePolicy
   alias Pincer.Utils.Text
@@ -90,7 +89,9 @@ defmodule Pincer.Core.Executor do
   defp run_loop(logical_history, prompt_history, depth, %Ctx{} = ctx) do
     case LoopGuard.check(logical_history, depth, ctx.deps.max_depth) do
       :ok ->
-        {prompt_history, ctx} = ensure_prompt_history(logical_history, prompt_history, ctx)
+        {logical_history, prompt_history, ctx} =
+          ensure_prompt_history(logical_history, prompt_history, ctx)
+
         ctx = drain_model_changes(ctx)
         do_run_loop(logical_history, prompt_history, depth, ctx)
 
@@ -103,12 +104,43 @@ defmodule Pincer.Core.Executor do
     end
   end
 
-  defp ensure_prompt_history(_logical_history, prompt_history, ctx)
+  defp ensure_prompt_history(logical_history, prompt_history, ctx)
        when not is_nil(prompt_history),
-       do: {prompt_history, ctx}
+       do: {logical_history, prompt_history, ctx}
 
   defp ensure_prompt_history(logical_history, nil, ctx) do
-    prepare_prompt_history(logical_history, ctx)
+    {assembled_history, provider_config} = assemble_prompt_history(logical_history, ctx, [])
+    synced_logical = sync_augmented_user_message(logical_history, assembled_history)
+
+    resolved_history =
+      Attachments.resolve_history(assembled_history, provider_config, ctx.deps.file_fetcher)
+
+    ctx =
+      Ctx.record_trace(ctx, :memory, "prompt_prepared", %{
+        messages: length(resolved_history),
+        provider: Ctx.active_provider(ctx)
+      })
+
+    {synced_logical, resolved_history, ctx}
+  end
+
+  defp sync_augmented_user_message(logical_history, prepared_history) do
+    case {find_last_user_index(logical_history), find_last_user_index(prepared_history)} do
+      {l_idx, p_idx} when is_integer(l_idx) and is_integer(p_idx) ->
+        List.replace_at(logical_history, l_idx, Enum.at(prepared_history, p_idx))
+
+      _ ->
+        logical_history
+    end
+  end
+
+  defp find_last_user_index(history) when is_list(history) do
+    history
+    |> Enum.with_index()
+    |> Enum.reverse()
+    |> Enum.find_value(fn {msg, idx} ->
+      if is_map(msg) and msg["role"] == "user", do: idx, else: nil
+    end)
   end
 
   defp drain_model_changes(%Ctx{} = ctx) do
@@ -126,16 +158,31 @@ defmodule Pincer.Core.Executor do
 
   @doc false
   def prepare_prompt_history(history, %Ctx{} = ctx, opts \\ []) do
+    {assembled_history, provider_config} = assemble_prompt_history(history, ctx, opts)
+
+    prepared_history =
+      Attachments.resolve_history(assembled_history, provider_config, ctx.deps.file_fetcher)
+
+    ctx =
+      Ctx.record_trace(ctx, :memory, "prompt_prepared", %{
+        messages: length(prepared_history),
+        provider: Ctx.active_provider(ctx)
+      })
+
+    {prepared_history, ctx}
+  end
+
+  defp assemble_prompt_history(history, %Ctx{} = ctx, opts) do
     provider_name = Ctx.active_provider(ctx)
 
     provider_config =
       (Application.get_env(:pincer, :llm_providers, %{}) || %{})
       |> Map.get(provider_name, %{})
 
-    prepared_history =
-      history
-      |> PromptAssembly.prepare(ctx.model_override,
+    assembled =
+      PromptAssembly.prepare(history, ctx.model_override,
         long_term_memory: ctx.long_term_memory,
+        self_state: ctx.self_state,
         current_time: DateTime.utc_now() |> DateTime.to_string(),
         workspace_path: ctx.workspace_path,
         session_id: ctx.session_id,
@@ -145,22 +192,15 @@ defmodule Pincer.Core.Executor do
         safe_limit_scale: Keyword.get(opts, :safe_limit_scale, 1.0),
         context_strategy: ctx.context_strategy
       )
-      |> Attachments.resolve_history(provider_config, ctx.deps.file_fetcher)
 
-    ctx =
-      Ctx.record_trace(ctx, :memory, "prompt_prepared", %{
-        messages: length(prepared_history),
-        provider: provider_name
-      })
-
-    {prepared_history, ctx}
+    {assembled, provider_config}
   end
 
   defp do_run_loop(logical_history, prompt_history, depth, %Ctx{} = ctx) do
     Logger.info("[EXECUTOR] do_run_loop (Depth: #{depth})")
 
     client_opts = Ctx.client_opts(ctx)
-    tools_spec = fetch_tools_spec(ctx) |> ToolCall.clean_specs()
+    {tools_spec, ctx} = ensure_tools_spec(ctx)
 
     Logger.info(
       "[EXECUTOR] Sending prompt to LLM (STREAMING). History size: #{length(prompt_history)}"
@@ -398,11 +438,7 @@ defmodule Pincer.Core.Executor do
 
         {tool_results, ctx} = ToolRunner.execute_batch(normalized_calls, ctx)
         new_logical_history = logical_history ++ [assistant_msg] ++ tool_results
-
-        new_prompt_history =
-          prompt_history ++
-            [assistant_msg] ++
-            tool_results ++ [ToolAnswerPatternPolicy.grounding_message(tool_results)]
+        new_prompt_history = prompt_history ++ [assistant_msg] ++ tool_results
 
         run_loop(new_logical_history, new_prompt_history, depth + 1, ctx)
 
@@ -510,6 +546,14 @@ defmodule Pincer.Core.Executor do
     do: send(pid, {:executor_failed, ref, reason})
 
   defp notify_failed(_ctx, _reason), do: :ok
+
+  defp ensure_tools_spec(%Ctx{tools_spec: tools_spec} = ctx) when is_list(tools_spec),
+    do: {tools_spec, ctx}
+
+  defp ensure_tools_spec(%Ctx{} = ctx) do
+    tools_spec = ctx |> fetch_tools_spec() |> ToolCall.clean_specs()
+    {tools_spec, %{ctx | tools_spec: tools_spec}}
+  end
 
   defp fetch_tools_spec(%Ctx{} = ctx) do
     registry = ctx.deps.tool_registry

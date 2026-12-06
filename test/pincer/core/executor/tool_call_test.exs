@@ -23,6 +23,27 @@ defmodule Pincer.Core.Executor.ToolCallTest do
                }
              ]
     end
+
+    test "sorts cleaned tool specs deterministically by function name" do
+      specs_a = [
+        %{"type" => "function", "function" => %{"name" => "zeta_tool"}, "_type" => :mcp},
+        %{"type" => "function", "function" => %{"name" => "alpha_tool"}, "_module" => SomeMod},
+        %{"type" => "function", "function" => %{"name" => "mid_tool"}}
+      ]
+
+      specs_b = Enum.reverse(specs_a)
+
+      cleaned_a = ToolCall.clean_specs(specs_a)
+      cleaned_b = ToolCall.clean_specs(specs_b)
+
+      assert Enum.map(cleaned_a, &get_in(&1, ["function", "name"])) == [
+               "alpha_tool",
+               "mid_tool",
+               "zeta_tool"
+             ]
+
+      assert cleaned_a == cleaned_b
+    end
   end
 
   describe "normalize/1 and ensure_type/1" do

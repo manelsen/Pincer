@@ -214,8 +214,7 @@ defmodule Pincer.Core.Session.CommandDispatcher do
   defp default_system_prompt(state) do
     PromptAssembly.build_system_prompt(
       workspace_path: state.workspace_path,
-      root_agent_id: state.root_agent_id,
-      self_state: state.self_state
+      root_agent_id: state.root_agent_id
     )
   end
 

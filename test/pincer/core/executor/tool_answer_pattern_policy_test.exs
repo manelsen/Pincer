@@ -35,4 +35,12 @@ defmodule Pincer.Core.Executor.ToolAnswerPatternPolicyTest do
     assert git["content"] =~ "Ground yourself strictly in the tool outputs above"
     assert git["content"] =~ "For Git inspection tools"
   end
+
+  test "static_guidance/0 combines base grounding, git, and github guidance for static system prompt" do
+    guidance = ToolAnswerPatternPolicy.static_guidance()
+
+    assert guidance =~ "Ground yourself strictly in the tool outputs above"
+    assert guidance =~ "For Git inspection tools"
+    assert guidance =~ "For GitHub tools"
+  end
 end

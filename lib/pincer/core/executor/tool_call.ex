@@ -7,11 +7,32 @@ defmodule Pincer.Core.Executor.ToolCall do
   require Logger
 
   @doc """
-  Removes internal underscore-prefixed keys recursively from tool schema specs.
+  Removes internal underscore-prefixed keys recursively from tool schema specs
+  and sorts tool definitions deterministically by function name.
   """
   @spec clean_specs(term()) :: term()
-  def clean_specs(tools) when is_list(tools), do: Enum.map(tools, &clean_value/1)
+  def clean_specs(tools) when is_list(tools) do
+    tools
+    |> Enum.map(&clean_value/1)
+    |> Enum.sort_by(&spec_sort_key/1)
+  end
+
   def clean_specs(other), do: other
+
+  defp spec_sort_key(spec) when is_map(spec) do
+    name =
+      get_in(spec, ["function", "name"]) ||
+        get_in(spec, ["function", :name]) ||
+        get_in(spec, [:function, "name"]) ||
+        get_in(spec, [:function, :name]) ||
+        spec["name"] ||
+        spec[:name] ||
+        ""
+
+    to_string(name)
+  end
+
+  defp spec_sort_key(_other), do: ""
 
   defp clean_value(map) when is_map(map) do
     map

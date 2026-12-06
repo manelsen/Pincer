@@ -98,11 +98,11 @@ defmodule Pincer.Core.ExecutorContextOverflowTest do
     retained_messages =
       chat_messages
       |> Enum.map(&Map.get(&1, "content", ""))
-      |> Enum.filter(&String.starts_with?(&1, "msg-"))
+      |> Enum.filter(&String.contains?(&1, "msg-"))
 
     assert retained_messages != []
     assert Enum.at(retained_messages, -1) =~ "msg-10"
-    refute Enum.any?(retained_messages, &String.starts_with?(&1, "msg-1 "))
+    refute Enum.any?(retained_messages, &String.contains?(&1, "msg-1 "))
 
     assert_receive {:executor_finished, _history, "Recovered after pruning", _usage}, 2_000
   end

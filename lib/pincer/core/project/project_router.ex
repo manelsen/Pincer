@@ -261,7 +261,7 @@ defmodule Pincer.Core.Project.ProjectRouter do
     %Usage{prompt_tokens: in_t, completion_tokens: out_t, cache_read_tokens: cache_r} = usage
 
     cache_suffix =
-      if cache_r > 0 do
+      if cache_r > 0 and in_t > 0 do
         " · cache #{Usage.cache_hit_percent(usage)}% (#{cache_r} read)"
       else
         ""

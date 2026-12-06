@@ -124,6 +124,41 @@ defmodule Pincer.Core.Session.History do
   def swap_system_prompt(other, _system_prompt), do: other
 
   @doc """
+  Refreshes `messages[0]` in `state` only when `fingerprint_fn.(state.workspace_path)`
+  differs from `state.persona_fingerprint`.
+  """
+  @spec refresh_system_prompt_if_changed(map(), (String.t() -> term()), (map() -> String.t())) ::
+          map()
+  def refresh_system_prompt_if_changed(state, fingerprint_fn, prompt_builder)
+      when is_map(state) and is_function(fingerprint_fn, 1) and is_function(prompt_builder, 1) do
+    current_fp = fingerprint_fn.(state.workspace_path)
+
+    if current_fp == Map.get(state, :persona_fingerprint) do
+      state
+    else
+      Logger.info(
+        "[SESSION] #{state.session_id} persona/bootstrap files changed; refreshing system prompt."
+      )
+
+      new_history = swap_system_prompt(state.history, prompt_builder.(state))
+      %{state | history: new_history, persona_fingerprint: current_fp}
+    end
+  end
+
+  @doc """
+  Unconditionally rebuilds `messages[0]` and updates `state.persona_fingerprint`.
+  """
+  @spec refresh_system_prompt(map(), (String.t() -> term()), (map() -> String.t())) :: map()
+  def refresh_system_prompt(state, fingerprint_fn, prompt_builder)
+      when is_map(state) and is_function(fingerprint_fn, 1) and is_function(prompt_builder, 1) do
+    %{
+      state
+      | history: swap_system_prompt(state.history, prompt_builder.(state)),
+        persona_fingerprint: fingerprint_fn.(state.workspace_path)
+    }
+  end
+
+  @doc """
   Records a compact session reset snapshot via `Pincer.Core.Memory.record_session/2`.
   """
   @spec record_reset_snapshot(String.t(), [map()], keyword()) :: :ok

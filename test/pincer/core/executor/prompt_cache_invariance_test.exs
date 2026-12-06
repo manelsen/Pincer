@@ -9,6 +9,7 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
   """
   use ExUnit.Case, async: true
 
+  alias Pincer.Adapters.NativeToolRegistry
   alias Pincer.Core.AgentPaths
   alias Pincer.Core.Executor
   alias Pincer.Core.Executor.PromptAssembly
@@ -67,7 +68,8 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
       has_tool_result? = Enum.any?(messages, &(&1["role"] == "tool"))
 
       cond do
-        (last_user && last_user["content"] == "turn 1 with tool") and not has_tool_result? ->
+        (last_user && String.contains?(to_string(last_user["content"]), "turn 1 with tool")) and
+            not has_tool_result? ->
           {:ok,
            [
              %{
@@ -122,7 +124,64 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
     %{workspace: workspace}
   end
 
+  defmodule ShiftingToolRegistry do
+    @behaviour Pincer.Ports.ToolRegistry
+
+    @impl true
+    def list_tools do
+      count = Process.get(:shifting_tools_calls, 0)
+      Process.put(:shifting_tools_calls, count + 1)
+
+      base = [
+        %{
+          "type" => "function",
+          "function" => %{
+            "name" => "lookup_fact",
+            "description" => "Returns a deterministic fact",
+            "parameters" => %{"type" => "object", "properties" => %{}}
+          }
+        },
+        %{
+          "type" => "function",
+          "function" => %{
+            "name" => "alpha_helper",
+            "description" => "Helper",
+            "parameters" => %{"type" => "object", "properties" => %{}}
+          }
+        }
+      ]
+
+      if count == 0 do
+        base
+      else
+        Enum.reverse(base) ++
+          [
+            %{
+              "type" => "function",
+              "function" => %{
+                "name" => "late_mcp_tool",
+                "description" => "Added mid-turn",
+                "parameters" => %{"type" => "object", "properties" => %{}}
+              }
+            }
+          ]
+      end
+    end
+
+    @impl true
+    def execute_tool("lookup_fact", _args, _ctx), do: {:ok, "Fact: Elixir runs on BEAM."}
+  end
+
   # --- Active strict invariants ---
+
+  test "NativeToolRegistry.list_tools/1 returns tools sorted deterministically by function name" do
+    names =
+      NativeToolRegistry.list_tools(%{})
+      |> Enum.map(&(get_in(&1, ["function", "name"]) || get_in(&1, ["function", :name]) || ""))
+
+    assert names != []
+    assert names == Enum.sort(names)
+  end
 
   test "build_system_prompt/1 is byte-identical when workspace files do not change", %{
     workspace: workspace
@@ -133,10 +192,10 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
     assert p1 == p2
   end
 
-  test "within a single multi-depth tool turn, Executor preserves byte-identical prefix from Depth 0 to Depth 1",
+  test "within a single multi-depth tool turn, Executor preserves byte-identical prefix and frozen tool list from Depth 0 to Depth 1",
        %{workspace: workspace} do
     Process.put(:prompt_cache_recorder, self())
-    on_exit(fn -> Process.delete(:prompt_cache_recorder) end)
+    Process.put(:shifting_tools_calls, 0)
 
     system_prompt =
       PromptAssembly.build_system_prompt(workspace_path: workspace, root_agent_id: "cache_depth")
@@ -150,7 +209,7 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
              Executor.run(self(), "cache_inv_depth", history,
                workspace_path: workspace,
                llm_client: RecordingToolLLM,
-               tool_registry: RecordingToolRegistry,
+               tool_registry: ShiftingToolRegistry,
                storage: EmptyStorage,
                notify?: false
              )
@@ -158,13 +217,18 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
     assert_receive {:llm_request, depth0_msgs, depth0_tools}
     assert_receive {:llm_request, depth1_msgs, depth1_tools}
 
+    assert Enum.map(depth0_tools, &get_in(&1, ["function", "name"])) == [
+             "alpha_helper",
+             "lookup_fact"
+           ]
+
     assert canonical_json(depth0_tools) == canonical_json(depth1_tools)
     assert prefix_diverges_at(depth0_msgs, depth1_msgs) == :identical
   end
 
   # --- Tracked known gaps (flip to strict invariance as #173 and #174 land) ---
 
-  test "advancing current_time across turns currently mutates messages[0] (known gap #173 E1-03)",
+  test "advancing current_time across turns preserves byte-identical prefix (E1-03)",
        %{workspace: workspace} do
     system_prompt =
       PromptAssembly.build_system_prompt(workspace_path: workspace, root_agent_id: "cache_time")
@@ -188,25 +252,21 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
 
     turn2 =
       PromptAssembly.prepare(
-        [
-          %{"role" => "system", "content" => system_prompt},
-          %{"role" => "user", "content" => "first question"},
-          %{"role" => "assistant", "content" => "first answer"},
-          %{"role" => "user", "content" => "second question"}
-        ],
+        turn1 ++
+          [
+            %{"role" => "assistant", "content" => "first answer"},
+            %{"role" => "user", "content" => "second question"}
+          ],
         nil,
         Keyword.put(base_opts, :current_time, "2026-12-06 10:01:00.000002Z")
       )
 
-    # Known gap (#173 E1-03): CURRENT TIME is appended onto messages[0], diverging at index 0.
-    # Flip to `assert prefix_diverges_at(turn1, turn2) == :identical` when E1-03 lands.
-    assert prefix_diverges_at(turn1, turn2) == {:diverged, 0}
+    assert prefix_diverges_at(turn1, turn2) == :identical
   end
 
-  test "multi-turn Executor after tool use currently diverges on Turn 2 (known gap #173 E1-02/E1-03)",
+  test "multi-turn Executor after tool use preserves byte-identical prefix on Turn 2 (E1-02/E1-03)",
        %{workspace: workspace} do
     Process.put(:prompt_cache_recorder, self())
-    on_exit(fn -> Process.delete(:prompt_cache_recorder) end)
 
     system_prompt =
       PromptAssembly.build_system_prompt(workspace_path: workspace, root_agent_id: "cache_mt")
@@ -241,10 +301,7 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
 
     assert_receive {:llm_request, turn2_msgs, _}
 
-    # Known gap (#173 E1-02/E1-03): messages[0] timestamp + ephemeral grounding_message
-    # cause prefix divergence between Depth 1 of Turn 1 and Depth 0 of Turn 2.
-    # Flip to `assert prefix_diverges_at(depth1_msgs, turn2_msgs) == :identical` in E1.
-    refute prefix_diverges_at(depth1_msgs, turn2_msgs) == :identical
+    assert prefix_diverges_at(depth1_msgs, turn2_msgs) == :identical
   end
 
   test "history > 15 messages and 30k-char tool output currently slide/drop prefix (known gap #174 E2)",
@@ -288,7 +345,7 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
     assert length(prepared_after) < length(with_big_tool)
   end
 
-  test "Session.Server currently retains stale BOOTSTRAP prompt after bootstrap completes (known gap #173 E1-04)" do
+  test "Session.Server refreshes messages[0] once bootstrap completes and keeps it stable thereafter (E1-04)" do
     workspace =
       Path.join(
         System.tmp_dir!(),
@@ -318,12 +375,23 @@ defmodule Pincer.Core.Executor.PromptCacheInvarianceTest do
 
     refute PromptAssembly.bootstrap_active?(workspace)
 
-    {:ok, state} = SessionServer.get_status(session_id)
-    [%{"role" => "system", "content" => sys_content} | _] = state.history
+    # Trigger a turn so Session.Server checks the persona fingerprint before starting
+    send(pid, {:scheduler_trigger, "hello after bootstrap"})
+    :timer.sleep(100)
 
-    # Known gap (#173 E1-04): Session.Server never refreshes messages[0] after bootstrap finishes.
-    # Flip to `refute String.contains?(sys_content, "BOOTSTRAP MODE ACTIVE")` in E1-04.
-    assert String.contains?(sys_content, "BOOTSTRAP MODE ACTIVE")
+    {:ok, state1} = SessionServer.get_status(session_id)
+    [%{"role" => "system", "content" => sys_content1} | _] = state1.history
+
+    refute String.contains?(sys_content1, "BOOTSTRAP MODE ACTIVE")
+    assert String.contains?(sys_content1, "# Irineos")
+
+    # Subsequent turn with unchanged persona files keeps messages[0] byte-identical
+    send(pid, {:scheduler_trigger, "second message"})
+    :timer.sleep(100)
+
+    {:ok, state2} = SessionServer.get_status(session_id)
+    [%{"role" => "system", "content" => sys_content2} | _] = state2.history
+    assert sys_content2 == sys_content1
   end
 
   # --- Canonical prefix-comparison helpers ---
